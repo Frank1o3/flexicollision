@@ -1,0 +1,49 @@
+package com.frank1o3.flexicollision.collision;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Local player-relative boxes supplied by optional model integrations. */
+public final class SupplementalColliderStore {
+    public static final int COMPONENTS_PER_BOX = 6;
+    public static final int MAX_BOXES = 10;
+
+    private static final Map<UUID, float[]> BOXES = new ConcurrentHashMap<>();
+
+    private SupplementalColliderStore() { }
+
+    /** Stores zero or more yaw-local AABBs, with six values per box. */
+    public static void update(UUID playerId, float[] boxes) {
+        if (playerId == null || !valid(boxes)) return;
+        BOXES.put(playerId, boxes.length == 0 ? new float[0] : boxes.clone());
+    }
+
+    /** Returns a defensive copy, or {@code null} when the player has no integration data. */
+    public static float[] get(UUID playerId) {
+        float[] boxes = playerId == null ? null : BOXES.get(playerId);
+        return boxes == null ? null : boxes.clone();
+    }
+
+    public static void remove(UUID playerId) {
+        if (playerId != null) BOXES.remove(playerId);
+    }
+
+    public static void clear() { BOXES.clear(); }
+
+    public static boolean valid(float[] boxes) {
+        if (boxes == null || boxes.length % COMPONENTS_PER_BOX != 0
+                || boxes.length > MAX_BOXES * COMPONENTS_PER_BOX) return false;
+        for (int offset = 0; offset < boxes.length; offset += COMPONENTS_PER_BOX) {
+            float minX = boxes[offset], minY = boxes[offset + 1], minZ = boxes[offset + 2];
+            float maxX = boxes[offset + 3], maxY = boxes[offset + 4], maxZ = boxes[offset + 5];
+            if (!Float.isFinite(minX) || !Float.isFinite(minY) || !Float.isFinite(minZ)
+                    || !Float.isFinite(maxX) || !Float.isFinite(maxY) || !Float.isFinite(maxZ)) return false;
+            if (minX < -1.0f || minY < -0.5f || minZ < -1.0f
+                    || maxX > 1.0f || maxY > 2.2f || maxZ > 1.0f) return false;
+            if (maxX <= minX || maxY <= minY || maxZ <= minZ
+                    || maxX - minX > 0.9f || maxY - minY > 0.9f || maxZ - minZ > 0.9f) return false;
+        }
+        return true;
+    }
+}

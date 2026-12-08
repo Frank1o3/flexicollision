@@ -4,6 +4,7 @@ import com.frank1o3.flexicollision.collision.ColliderProvider;
 import com.frank1o3.flexicollision.collision.ColliderSettings;
 import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
 import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
+import com.frank1o3.flexicollision.collision.SupplementalColliderStore;
 
 import java.util.UUID;
 
@@ -46,5 +47,14 @@ public final class FlexiCollisionApi {
     /** Clears captured articulated geometry for a player. */
     public static void clearPlayerPose(UUID playerId) {
         PlayerPartPoseStore.remove(playerId);
+    }
+
+    /**
+     * Supplies up to ten animated yaw-local AABBs for an optional integration.
+     * Values are minX/minY/minZ/maxX/maxY/maxZ in blocks relative to the player's feet.
+     * Pass an empty array to clear the player's supplemental shapes.
+     */
+    public static void updateSupplementalBoxes(UUID playerId, float[] boxes) {
+        SupplementalColliderStore.update(playerId, boxes);
     }
 }

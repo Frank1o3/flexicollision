@@ -66,4 +66,11 @@ publishing {
 			from components.java
 		}
 	}
+
+	repositories {
+		maven {
+			name = 'localRepo'
+			url = uri("${rootProject.layout.buildDirectory.get()}/repo")
+		}
+	}
 }

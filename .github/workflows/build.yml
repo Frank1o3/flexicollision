@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: "Create a GitHub release"
+        description: "Create a GitHub release and publish to Modrinth"
         type: boolean
         default: false
         required: true
@@ -39,7 +39,7 @@ jobs:
           JAVA_VERSION=$(sed -n 's/^java_version=//p' gradle.properties | head -n1 | tr -d '[:space:]')
 
           if [ -z "$JAVA_VERSION" ]; then
-            echo "Could not determine Java version."
+            echo "Could not determine Java version from gradle.properties."
             exit 1
           fi
 
