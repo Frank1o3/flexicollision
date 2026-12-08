@@ -20,7 +20,7 @@ With FlexiCollision installed on the client and server, run `/flexicollision on`
 
 Set the root support size with `/flexicollision root-scale 0.5` (range 0.05 to 1.0), and use `/flexicollision off` to disable custom movement colliders. The public `ColliderProvider` API supplies one `ConvexMeshCollider` per part from current world-space vertices; `updateVertices` lets an owner deform a collider while retaining its identity. `FlexiCollisionApi` exposes named player-part pose updates and provider registration for optional integrations. Each point cloud becomes one convex hull; deep concavities need multiple parts.
 
-Anatomica is an optional integration target. Its standard head, torso, arm, and leg model parts are captured by the same animation-aware path; its custom breast meshes still need a dedicated collision handoff.
+Anatomica is an optional integration. FlexiCollision consumes its animated body-part bounds and, for female characters with breast collisions enabled, its changing breast-layer bounds. FlexiCollision owns movement clipping and hit testing; Anatomica supplies pose data through the optional API dependency.
 
 ## License
 
