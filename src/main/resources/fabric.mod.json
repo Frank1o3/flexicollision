@@ -1,0 +1,42 @@
+{
+	"schemaVersion": 1,
+	"id": "flexicollision",
+	"version": "${version}",
+	"name": "FlexiCollision",
+	"description": "A Fabric API for animated, deformable entity collision shapes.",
+	"authors": [
+		"Frank1o3"
+	],
+	"contact": {
+		"homepage": "https://github.com/Frank1o3/FlexiCollision",
+		"sources": "https://github.com/Frank1o3/FlexiCollision",
+		"issues": "https://github.com/Frank1o3/FlexiCollision/issues"
+	},
+	"license": "BSD 3-Clause",
+	"icon": "assets/flexicollision/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.frank1o3.flexicollision.FlexiCollision"
+		],
+		"client": [
+			"com.frank1o3.flexicollision.client.FlexiCollisionClient"
+		]
+	},
+	"mixins": [
+		"flexicollision.mixins.json",
+		{
+			"config": "flexicollision.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=${loader_version}",
+		"minecraft": "~${minecraft_version}",
+		"java": ">=${java_version}",
+		"fabric-api": ">=${fabric_api_version}"
+	},
+	"suggests": {
+		"anatomica": "*"
+	}
+}

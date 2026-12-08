@@ -1,0 +1,14 @@
+{
+	"required": true,
+	"package": "com.frank1o3.flexicollision.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"PlayerModelMixin",
+		"ModelPartMixin",
+		"accessors.ModelPartAccessor",
+		"EntityHitboxDebugRendererMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

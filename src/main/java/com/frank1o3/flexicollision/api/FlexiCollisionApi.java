@@ -1,0 +1,50 @@
+package com.frank1o3.flexicollision.api;
+
+import com.frank1o3.flexicollision.collision.ColliderProvider;
+import com.frank1o3.flexicollision.collision.ColliderSettings;
+import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
+import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
+
+import java.util.UUID;
+
+/** Optional-mod integration surface for supplying articulated player collision poses. */
+public final class FlexiCollisionApi {
+    private FlexiCollisionApi() { }
+
+    public enum PlayerPart {
+        TORSO(0), HEAD(1), LEFT_ARM(2), RIGHT_ARM(3), LEFT_LEG(4), RIGHT_LEG(5);
+
+        private final int index;
+
+        PlayerPart(int index) { this.index = index; }
+    }
+
+    /** Returns whether FlexiCollision's custom collision mode is active. */
+    public static boolean isEnabled() {
+        return ColliderSettings.enabled();
+    }
+
+    /** Registers a custom world-space collider provider for an entity. */
+    public static void registerProvider(net.minecraft.world.entity.Entity entity, ColliderProvider provider) {
+        FlexiColliderRegistry.register(entity, provider);
+    }
+
+    /** Removes a previously registered custom provider. */
+    public static void unregisterProvider(net.minecraft.world.entity.Entity entity) {
+        FlexiColliderRegistry.unregister(entity);
+    }
+
+    /**
+     * Supplies eight yaw-local vertices for one animated player part. Each value
+     * is an x/y/z triple in blocks relative to the player's feet position.
+     */
+    public static void updatePlayerPart(UUID playerId, PlayerPart part, float[] vertices) {
+        if (part == null) return;
+        PlayerPartPoseStore.updatePart(playerId, part.index, vertices);
+    }
+
+    /** Clears captured articulated geometry for a player. */
+    public static void clearPlayerPose(UUID playerId) {
+        PlayerPartPoseStore.remove(playerId);
+    }
+}
