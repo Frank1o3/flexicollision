@@ -4,8 +4,10 @@ import com.frank1o3.flexicollision.collision.ColliderSettings;
 import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
 import com.frank1o3.flexicollision.collision.PlayerBodyColliderProvider;
 import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
+import com.frank1o3.flexicollision.collision.SupplementalColliderStore;
 import com.frank1o3.flexicollision.network.ColliderConfigPayload;
 import com.frank1o3.flexicollision.network.PlayerPartPosePayload;
+import com.frank1o3.flexicollision.network.SupplementalColliderPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -27,6 +29,8 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 				}));
 		ClientPlayNetworking.registerGlobalReceiver(PlayerPartPosePayload.TYPE, (payload, context) ->
 				context.client().execute(() -> PlayerPartPoseStore.update(payload.playerId(), payload.values())));
+		ClientPlayNetworking.registerGlobalReceiver(SupplementalColliderPayload.TYPE, (payload, context) ->
+				context.client().execute(() -> SupplementalColliderStore.update(payload.playerId(), payload.boxes())));
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			if (client.level == null || !ColliderSettings.enabled()) return;
 			for (var player : client.level.players()) {
@@ -35,10 +39,15 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 			if (client.player == null || !ClientPlayNetworking.canSend(PlayerPartPosePayload.TYPE)) return;
 			float[] pose = PlayerPartPoseStore.get(client.player.getUUID());
 			if (pose != null) ClientPlayNetworking.send(new PlayerPartPosePayload(client.player.getUUID(), pose));
+			if (ClientPlayNetworking.canSend(SupplementalColliderPayload.TYPE)) {
+				float[] boxes = SupplementalColliderStore.get(client.player.getUUID());
+				if (boxes != null) ClientPlayNetworking.send(new SupplementalColliderPayload(client.player.getUUID(), boxes));
+			}
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			FlexiColliderRegistry.clear();
 			PlayerPartPoseStore.clear();
+			SupplementalColliderStore.clear();
 			ColliderSettings.apply(false, 0.5f, true);
 		});
 	}

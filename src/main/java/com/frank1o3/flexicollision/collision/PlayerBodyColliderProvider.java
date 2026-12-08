@@ -29,12 +29,18 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
         List<ConvexMeshCollider> result = new ArrayList<>(PlayerPartPoseStore.PART_COUNT + 1);
         result.add(rootCore(entity));
         result.addAll(partColliders(entity));
+        result.addAll(supplementalColliders(entity));
         return List.copyOf(result);
     }
 
     @Override
     public List<ConvexMeshCollider> collidersForMovement(Entity entity, Direction.Axis axis, double amount) {
         List<ConvexMeshCollider> parts = partColliders(entity);
+        List<ConvexMeshCollider> supplemental = supplementalColliders(entity);
+        if (!supplemental.isEmpty()) {
+            parts = new ArrayList<>(parts);
+            parts.addAll(supplemental);
+        }
         if (axis == Direction.Axis.Y && amount < 0.0) {
             List<ConvexMeshCollider> result = new ArrayList<>(parts.size() + 1);
             result.add(rootCore(entity));
@@ -46,7 +52,26 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
 
     @Override
     public List<ConvexMeshCollider> hitColliders(Entity entity) {
-        return partColliders(entity);
+        List<ConvexMeshCollider> result = new ArrayList<>(partColliders(entity));
+        result.addAll(supplementalColliders(entity));
+        return List.copyOf(result);
+    }
+
+    private static List<ConvexMeshCollider> supplementalColliders(Entity entity) {
+        float[] boxes = SupplementalColliderStore.get(entity.getUUID());
+        if (boxes == null || boxes.length == 0) return List.of();
+
+        Vec3 origin = entity.position();
+        float bodyYaw = entity instanceof LivingEntity living ? living.yBodyRot : entity.getYRot();
+        double yaw = -bodyYaw * (Math.PI / 180.0);
+        double cos = Math.cos(yaw), sin = Math.sin(yaw);
+        List<ConvexMeshCollider> result = new ArrayList<>(boxes.length / SupplementalColliderStore.COMPONENTS_PER_BOX);
+        for (int offset = 0; offset < boxes.length; offset += SupplementalColliderStore.COMPONENTS_PER_BOX) {
+            result.add(new ConvexMeshCollider(boxVertices(origin,
+                    new float[]{boxes[offset], boxes[offset + 1], boxes[offset + 2],
+                            boxes[offset + 3], boxes[offset + 4], boxes[offset + 5]}, cos, sin)));
+        }
+        return List.copyOf(result);
     }
 
     private static ConvexMeshCollider rootCore(Entity entity) {

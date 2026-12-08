@@ -4,6 +4,7 @@ import com.frank1o3.flexicollision.collision.ColliderSettings;
 import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
 import com.frank1o3.flexicollision.collision.PlayerBodyColliderProvider;
 import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
+import com.frank1o3.flexicollision.collision.SupplementalColliderStore;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -18,6 +19,8 @@ public final class FlexiCollisionNetworking {
         PayloadTypeRegistry.clientboundPlay().register(ColliderConfigPayload.TYPE, ColliderConfigPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PlayerPartPosePayload.TYPE, PlayerPartPosePayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PlayerPartPosePayload.TYPE, PlayerPartPosePayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(SupplementalColliderPayload.TYPE, SupplementalColliderPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(SupplementalColliderPayload.TYPE, SupplementalColliderPayload.CODEC);
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.player;
@@ -26,11 +29,16 @@ public final class FlexiCollisionNetworking {
             for (ServerPlayer other : PlayerLookup.all(server)) {
                 float[] pose = PlayerPartPoseStore.get(other.getUUID());
                 if (pose != null && other != player) ServerPlayNetworking.send(player, new PlayerPartPosePayload(other.getUUID(), pose));
+                float[] boxes = SupplementalColliderStore.get(other.getUUID());
+                if (boxes != null && other != player) {
+                    ServerPlayNetworking.send(player, new SupplementalColliderPayload(other.getUUID(), boxes));
+                }
             }
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             FlexiColliderRegistry.unregister(handler.player);
             PlayerPartPoseStore.remove(handler.player.getUUID());
+            SupplementalColliderStore.remove(handler.player.getUUID());
         });
 
         ServerPlayNetworking.registerGlobalReceiver(PlayerPartPosePayload.TYPE, (payload, context) -> {
@@ -40,6 +48,18 @@ public final class FlexiCollisionNetworking {
             if (!PlayerPartPoseStore.valid(pose)) return;
             PlayerPartPoseStore.update(sender.getUUID(), pose);
             PlayerPartPosePayload relayed = new PlayerPartPosePayload(sender.getUUID(), pose);
+            for (ServerPlayer observer : PlayerLookup.tracking(sender)) {
+                ServerPlayNetworking.send(observer, relayed);
+            }
+        });
+
+        ServerPlayNetworking.registerGlobalReceiver(SupplementalColliderPayload.TYPE, (payload, context) -> {
+            ServerPlayer sender = context.player();
+            if (!sender.getUUID().equals(payload.playerId())) return;
+            float[] boxes = payload.boxes();
+            if (!SupplementalColliderStore.valid(boxes)) return;
+            SupplementalColliderStore.update(sender.getUUID(), boxes);
+            SupplementalColliderPayload relayed = new SupplementalColliderPayload(sender.getUUID(), boxes);
             for (ServerPlayer observer : PlayerLookup.tracking(sender)) {
                 ServerPlayNetworking.send(observer, relayed);
             }
