@@ -187,7 +187,7 @@ jobs:
     needs:
       - build
       - release
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && vars.MODRINTH_PROJECT_ID != '' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
 
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -249,7 +249,7 @@ jobs:
         uses: cloudnode-pro/modrinth-publish@v2
         with:
           token: ${{ secrets.MODRINTH_TOKEN }}
-          project: ${{ vars.MODRINTH_PROJECT_ID }}
+          project: 7xAiREaW
           channel: beta
           version: ${{ needs.build.outputs.version }}
           name: FlexiCollision ${{ needs.build.outputs.version }}
@@ -257,7 +257,7 @@ jobs:
           loaders: fabric
           game-versions: ${{ needs.build.outputs.game_version }}
           files: ${{ steps.jar.outputs.jar }}
-          environment: client_or_server_prefers_both
+          environment: client_and_server
           dependencies: |-
             [{
               "project_id": "P7dR8mSH",
