@@ -28,14 +28,14 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
     public List<ConvexMeshCollider> colliders(Entity entity) {
         List<ConvexMeshCollider> result = new ArrayList<>(PlayerPartPoseStore.PART_COUNT + 1);
         result.add(rootCore(entity));
-        result.addAll(partColliders(entity));
+        result.addAll(integratedBodyColliders(entity));
         result.addAll(supplementalColliders(entity));
         return List.copyOf(result);
     }
 
     @Override
     public List<ConvexMeshCollider> collidersForMovement(Entity entity, Direction.Axis axis, double amount) {
-        List<ConvexMeshCollider> parts = partColliders(entity);
+        List<ConvexMeshCollider> parts = integratedBodyColliders(entity);
         List<ConvexMeshCollider> supplemental = supplementalColliders(entity);
         if (!supplemental.isEmpty()) {
             parts = new ArrayList<>(parts);
@@ -52,21 +52,44 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
 
     @Override
     public List<ConvexMeshCollider> hitColliders(Entity entity) {
-        List<ConvexMeshCollider> result = new ArrayList<>(partColliders(entity));
+        List<ConvexMeshCollider> result = new ArrayList<>(integratedBodyColliders(entity));
         result.addAll(supplementalColliders(entity));
         return List.copyOf(result);
     }
 
     private static List<ConvexMeshCollider> supplementalColliders(Entity entity) {
         float[] boxes = SupplementalColliderStore.get(entity.getUUID());
-        if (boxes == null || boxes.length == 0) return List.of();
+        int firstBreast = SupplementalColliderStore.BODY_BOX_COUNT * SupplementalColliderStore.COMPONENTS_PER_BOX;
+        if (boxes == null || boxes.length <= firstBreast) return List.of();
 
         Vec3 origin = entity.position();
         float bodyYaw = entity instanceof LivingEntity living ? living.yBodyRot : entity.getYRot();
         double yaw = -bodyYaw * (Math.PI / 180.0);
         double cos = Math.cos(yaw), sin = Math.sin(yaw);
-        List<ConvexMeshCollider> result = new ArrayList<>(boxes.length / SupplementalColliderStore.COMPONENTS_PER_BOX);
-        for (int offset = 0; offset < boxes.length; offset += SupplementalColliderStore.COMPONENTS_PER_BOX) {
+        List<ConvexMeshCollider> result = new ArrayList<>((boxes.length - firstBreast)
+                / SupplementalColliderStore.COMPONENTS_PER_BOX);
+        for (int offset = firstBreast; offset < boxes.length; offset += SupplementalColliderStore.COMPONENTS_PER_BOX) {
+            result.add(new ConvexMeshCollider(boxVertices(origin,
+                    new float[]{boxes[offset], boxes[offset + 1], boxes[offset + 2],
+                            boxes[offset + 3], boxes[offset + 4], boxes[offset + 5]}, cos, sin)));
+        }
+        return List.copyOf(result);
+    }
+
+    private static List<ConvexMeshCollider> integratedBodyColliders(Entity entity) {
+        float[] boxes = SupplementalColliderStore.get(entity.getUUID());
+        if (boxes == null || boxes.length < SupplementalColliderStore.BODY_BOX_COUNT
+                * SupplementalColliderStore.COMPONENTS_PER_BOX) return partColliders(entity);
+
+        Vec3 origin = entity.position();
+        float bodyYaw = entity instanceof LivingEntity living ? living.yBodyRot : entity.getYRot();
+        double yaw = -bodyYaw * (Math.PI / 180.0);
+        double cos = Math.cos(yaw), sin = Math.sin(yaw);
+        List<ConvexMeshCollider> result = new ArrayList<>(PlayerPartPoseStore.PART_COUNT);
+        // Box zero is Anatomica's narrow ground-support core. The following six
+        // boxes map torso, head, arms, and legs onto FlexiCollision's body parts.
+        for (int part = 0; part < PlayerPartPoseStore.PART_COUNT; part++) {
+            int offset = (part + 1) * SupplementalColliderStore.COMPONENTS_PER_BOX;
             result.add(new ConvexMeshCollider(boxVertices(origin,
                     new float[]{boxes[offset], boxes[offset + 1], boxes[offset + 2],
                             boxes[offset + 3], boxes[offset + 4], boxes[offset + 5]}, cos, sin)));

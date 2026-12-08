@@ -35,7 +35,8 @@ public record SupplementalColliderPayload(UUID playerId, float[] boxes) implemen
         UUID playerId = UUIDUtil.STREAM_CODEC.decode(buffer);
         int count = buffer.readVarInt();
         if (count < 0 || count > SupplementalColliderStore.MAX_BOXES * SupplementalColliderStore.COMPONENTS_PER_BOX
-                || count % SupplementalColliderStore.COMPONENTS_PER_BOX != 0) {
+                || (count != 0 && count != SupplementalColliderStore.BODY_BOX_COUNT * SupplementalColliderStore.COMPONENTS_PER_BOX
+                && count != SupplementalColliderStore.MAX_BOXES * SupplementalColliderStore.COMPONENTS_PER_BOX)) {
             throw new IllegalArgumentException("Invalid supplemental collider count: " + count);
         }
         float[] boxes = new float[count];

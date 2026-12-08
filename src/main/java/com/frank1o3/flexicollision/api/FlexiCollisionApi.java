@@ -50,9 +50,10 @@ public final class FlexiCollisionApi {
     }
 
     /**
-     * Supplies up to ten animated yaw-local AABBs for an optional integration.
-     * Values are minX/minY/minZ/maxX/maxY/maxZ in blocks relative to the player's feet.
-     * Pass an empty array to clear the player's supplemental shapes.
+     * Supplies seven yaw-local core/body AABBs, optionally followed by ten
+     * deformable breast-layer AABBs. Values are minX/minY/minZ/maxX/maxY/maxZ
+     * in blocks relative to the player's feet. Pass an empty array to clear
+     * the integration data and use FlexiCollision's captured model parts.
      */
     public static void updateSupplementalBoxes(UUID playerId, float[] boxes) {
         SupplementalColliderStore.update(playerId, boxes);
