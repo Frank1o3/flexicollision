@@ -40,6 +40,10 @@ public final class SupplementalColliderStore {
         for (int offset = 0; offset < boxes.length; offset += COMPONENTS_PER_BOX) {
             float minX = boxes[offset], minY = boxes[offset + 1], minZ = boxes[offset + 2];
             float maxX = boxes[offset + 3], maxY = boxes[offset + 4], maxZ = boxes[offset + 5];
+            boolean emptyBreastLayer = offset >= BODY_BOX_COUNT * COMPONENTS_PER_BOX
+                    && minX == 0.0f && minY == 0.0f && minZ == 0.0f
+                    && maxX == 0.0f && maxY == 0.0f && maxZ == 0.0f;
+            if (emptyBreastLayer) continue;
             if (!Float.isFinite(minX) || !Float.isFinite(minY) || !Float.isFinite(minZ)
                     || !Float.isFinite(maxX) || !Float.isFinite(maxY) || !Float.isFinite(maxZ)) return false;
             if (minX < -1.0f || minY < -0.5f || minZ < -1.0f

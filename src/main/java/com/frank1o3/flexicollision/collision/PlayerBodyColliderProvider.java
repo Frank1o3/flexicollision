@@ -69,6 +69,8 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
         List<ConvexMeshCollider> result = new ArrayList<>((boxes.length - firstBreast)
                 / SupplementalColliderStore.COMPONENTS_PER_BOX);
         for (int offset = firstBreast; offset < boxes.length; offset += SupplementalColliderStore.COMPONENTS_PER_BOX) {
+            if (boxes[offset] == 0.0f && boxes[offset + 1] == 0.0f && boxes[offset + 2] == 0.0f
+                    && boxes[offset + 3] == 0.0f && boxes[offset + 4] == 0.0f && boxes[offset + 5] == 0.0f) continue;
             result.add(new ConvexMeshCollider(boxVertices(origin,
                     new float[]{boxes[offset], boxes[offset + 1], boxes[offset + 2],
                             boxes[offset + 3], boxes[offset + 4], boxes[offset + 5]}, cos, sin)));
@@ -99,8 +101,10 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
 
     private static ConvexMeshCollider rootCore(Entity entity) {
         double scale = ColliderSettings.rootScale();
-        double halfWidth = entity.getBbWidth() * scale * 0.5;
-        double height = entity.getBbHeight() * scale;
+        double width = entity instanceof net.minecraft.world.entity.player.Player ? 0.6 : entity.getBbWidth();
+        double entityHeight = entity instanceof net.minecraft.world.entity.player.Player ? 1.8 : entity.getBbHeight();
+        double halfWidth = width * scale * 0.5;
+        double height = entityHeight * scale;
         return box(entity.position(), -halfWidth, 0, -halfWidth, halfWidth, height, halfWidth);
     }
 
