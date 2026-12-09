@@ -10,6 +10,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeSet;
 
 /** Clips an entity's movement against blocks and entities using convex mesh colliders. */
 public final class ConvexMovementSolver {
@@ -64,6 +65,54 @@ public final class ConvexMovementSolver {
             }
         }
         return new Vec3(movedX, movedY, movedZ);
+    }
+
+    /**
+     * Resolves movement and step-up candidates using custom collider geometry.
+     * Vanilla's step candidate heights are based on the entity AABB, which can
+     * disagree with the body colliders used by this solver.
+     */
+    public static Vec3 resolveWithStep(Entity entity, Vec3 movement, Level level, ColliderProvider provider) {
+        Vec3 clipped = resolve(entity, movement, level, provider);
+        if (clipped == null) return null;
+
+        boolean horizontalCollision = clipped.x != movement.x || clipped.z != movement.z;
+        boolean landedThisMove = movement.y < 0.0 && clipped.y != movement.y;
+        double stepHeight = entity.maxUpStep();
+        if (!horizontalCollision || stepHeight <= 0.0 || (!entity.onGround() && !landedThisMove)) return clipped;
+
+        AABB bounds = null;
+        for (ConvexMeshCollider collider : provider.colliders(entity)) {
+            if (collider == null) continue;
+            AABB colliderBounds = bounds(collider.copyVertices());
+            bounds = bounds == null ? colliderBounds : bounds.minmax(colliderBounds);
+        }
+        if (bounds == null) return clipped;
+
+        // Gather the same block/entity obstacles that the custom movement pass
+        // can hit, extending upward by the allowed step height.
+        Vec3 horizontalAndStep = new Vec3(movement.x, stepHeight, movement.z);
+        List<VoxelShape> obstacles = Entity.collectAllColliders(entity, level,
+                bounds.expandTowards(horizontalAndStep).inflate(CONTACT_EPSILON));
+        double baseY = clipped.y;
+        TreeSet<Double> candidateY = new TreeSet<>();
+        for (VoxelShape obstacle : obstacles) {
+            for (AABB box : obstacle.toAabbs()) {
+                double height = box.maxY - entity.position().y;
+                if (height > baseY + EPSILON && height <= baseY + stepHeight + EPSILON) {
+                    candidateY.add(height);
+                }
+            }
+        }
+
+        double clippedHorizontalDistance = clipped.horizontalDistanceSqr();
+        for (double height : candidateY) {
+            Vec3 stepped = resolve(entity, new Vec3(movement.x, height, movement.z), level, provider);
+            if (stepped != null && stepped.horizontalDistanceSqr() > clippedHorizontalDistance + EPSILON) {
+                return stepped;
+            }
+        }
+        return clipped;
     }
 
     /** Resolves the vanilla AABB step-up candidate when no Flexi provider is registered. */
