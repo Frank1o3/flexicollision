@@ -85,10 +85,11 @@ public final class PlayerModelPartBindings {
             float dz = worldZ - (float) context.z();
             float localX = dx * cos - dz * sin;
             float localZ = dx * sin + dz * cos;
-            // The avatar renderer faces the model toward -Z before its body yaw is applied.
-            vertices[index++] = -localX;
+            // Keep the rendered coordinates in the entity-yaw-local frame.
+            // The collider provider reapplies body yaw but not the model's 180-degree turn.
+            vertices[index++] = localX;
             vertices[index++] = worldY - (float) context.y();
-            vertices[index++] = -localZ;
+            vertices[index++] = localZ;
         }
         PlayerPartPoseStore.updatePart(context.playerId(), binding.part, vertices);
     }

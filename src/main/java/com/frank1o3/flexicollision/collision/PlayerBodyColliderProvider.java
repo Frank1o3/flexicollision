@@ -16,10 +16,10 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
     private static final float[][] DEFAULT_PARTS = {
             {-0.25f, 0.75f, -0.125f, 0.25f, 1.50f, 0.125f}, // torso
             {-0.25f, 1.50f, -0.25f, 0.25f, 1.80f, 0.25f}, // head
-            {0.25f, 0.75f, -0.125f, 0.50f, 1.50f, 0.125f}, // left arm
-            {-0.50f, 0.75f, -0.125f, -0.25f, 1.50f, 0.125f}, // right arm
-            {0.0f, 0.0f, -0.125f, 0.125f, 0.80f, 0.125f}, // left leg
-            {-0.125f, 0.0f, -0.125f, 0.0f, 0.80f, 0.125f} // right leg
+            {-0.50f, 0.75f, -0.125f, -0.25f, 1.50f, 0.125f}, // left arm
+            {0.25f, 0.75f, -0.125f, 0.50f, 1.50f, 0.125f}, // right arm
+            {-0.125f, 0.0f, -0.125f, 0.0f, 0.80f, 0.125f}, // left leg
+            {0.0f, 0.0f, -0.125f, 0.125f, 0.80f, 0.125f} // right leg
     };
 
     private PlayerBodyColliderProvider() { }

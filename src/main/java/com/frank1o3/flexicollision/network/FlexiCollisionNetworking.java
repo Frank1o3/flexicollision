@@ -24,6 +24,7 @@ public final class FlexiCollisionNetworking {
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.player;
+            player.refreshDimensions();
             if (ColliderSettings.enabled()) FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
             sendConfig(player);
             for (ServerPlayer other : PlayerLookup.all(server)) {
@@ -69,6 +70,7 @@ public final class FlexiCollisionNetworking {
     public static void setEnabled(MinecraftServer server, boolean enabled) {
         ColliderSettings.apply(enabled, ColliderSettings.rootScale(), ColliderSettings.deformable());
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            player.refreshDimensions();
             if (enabled) FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
             else FlexiColliderRegistry.unregister(player);
             sendConfig(player);

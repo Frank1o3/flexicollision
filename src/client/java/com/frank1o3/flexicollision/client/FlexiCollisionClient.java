@@ -20,9 +20,11 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(ColliderConfigPayload.TYPE, (payload, context) ->
 				context.client().execute(() -> {
 					Minecraft client = context.client();
+					boolean dimensionsChanged = ColliderSettings.enabled() != payload.enabled();
 					ColliderSettings.apply(payload.enabled(), payload.rootScale(), payload.deformable());
 					if (client.level == null) return;
 					for (var player : client.level.players()) {
+						if (dimensionsChanged) player.refreshDimensions();
 						if (payload.enabled()) FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
 						else FlexiColliderRegistry.unregister(player);
 					}
