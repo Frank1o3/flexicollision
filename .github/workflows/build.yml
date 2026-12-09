@@ -252,7 +252,7 @@ jobs:
         uses: cloudnode-pro/modrinth-publish@v2
         with:
           token: ${{ secrets.MODRINTH_TOKEN }}
-          project: 7xAiREaW
+          project: mBRok08b
           channel: alpha
           version: ${{ needs.build.outputs.version }}
           name: FlexiCollision ${{ needs.build.outputs.version }}
