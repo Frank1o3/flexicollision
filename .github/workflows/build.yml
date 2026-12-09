@@ -1,10 +1,6 @@
 name: Build and Release Fabric Mod
 
 on:
-  push:
-    branches:
-      - main
-  pull_request:
   workflow_dispatch:
     inputs:
       release:
