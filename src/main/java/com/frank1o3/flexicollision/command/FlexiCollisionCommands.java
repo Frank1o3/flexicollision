@@ -1,6 +1,7 @@
 package com.frank1o3.flexicollision.command;
 
 import com.frank1o3.flexicollision.collision.ColliderSettings;
+import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
 import com.frank1o3.flexicollision.network.FlexiCollisionNetworking;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.FloatArgumentType;
@@ -18,6 +19,15 @@ public final class FlexiCollisionCommands {
 
     private static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("flexicollision")
+                .then(Commands.literal("status").executes(context -> {
+                    var entity = context.getSource().getEntity();
+                    boolean providerRegistered = entity != null && FlexiColliderRegistry.get(entity) != null;
+                    String message = "FlexiCollision enabled=" + ColliderSettings.enabled()
+                            + ", deformable=" + ColliderSettings.deformable()
+                            + ", provider=" + (providerRegistered ? "registered" : "not registered") + ".";
+                    context.getSource().sendSuccess(() -> Component.literal(message), false);
+                    return 1;
+                }))
                 .then(Commands.literal("on").executes(context -> {
                     FlexiCollisionNetworking.setEnabled(context.getSource().getServer(), true);
                     context.getSource().sendSuccess(() -> Component.literal("FlexiCollision body colliders on."), true);
@@ -25,7 +35,10 @@ public final class FlexiCollisionCommands {
                 }))
                 .then(Commands.literal("off").executes(context -> {
                     FlexiCollisionNetworking.setEnabled(context.getSource().getServer(), false);
-                    context.getSource().sendSuccess(() -> Component.literal("FlexiCollision body colliders off."), true);
+                    String message = ColliderSettings.enabled()
+                            ? "FlexiCollision remains on because an integration requires it."
+                            : "FlexiCollision body colliders off.";
+                    context.getSource().sendSuccess(() -> Component.literal(message), true);
                     return 1;
                 }))
                 .then(Commands.literal("deformable")
@@ -37,8 +50,10 @@ public final class FlexiCollisionCommands {
                         }))
                         .then(Commands.literal("off").executes(context -> {
                             FlexiCollisionNetworking.setDeformable(context.getSource().getServer(), false);
-                            context.getSource().sendSuccess(() -> Component.literal(
-                                    "FlexiCollision static reference colliders on."), true);
+                            String message = ColliderSettings.deformable()
+                                    ? "Deformable mode remains on because an integration requires it."
+                                    : "FlexiCollision static reference colliders on.";
+                            context.getSource().sendSuccess(() -> Component.literal(message), true);
                             return 1;
                         })))
                 .then(Commands.literal("root-scale")

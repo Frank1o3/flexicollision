@@ -9,13 +9,29 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
 public final class FlexiCollisionNetworking {
+    private static final Set<UUID> INTEGRATION_REQUESTS = ConcurrentHashMap.newKeySet();
+    private static volatile boolean manuallyEnabled;
+    private static volatile boolean manuallyDeformable = true;
+
     private FlexiCollisionNetworking() { }
 
     public static void registerCommon() {
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            manuallyEnabled = false;
+            manuallyDeformable = true;
+            INTEGRATION_REQUESTS.clear();
+            ColliderSettings.apply(false, 0.5f, true);
+            FlexiColliderRegistry.clear();
+        });
         PayloadTypeRegistry.clientboundPlay().register(ColliderConfigPayload.TYPE, ColliderConfigPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PlayerPartPosePayload.TYPE, PlayerPartPosePayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PlayerPartPosePayload.TYPE, PlayerPartPosePayload.CODEC);
@@ -39,6 +55,8 @@ public final class FlexiCollisionNetworking {
             FlexiColliderRegistry.unregister(handler.player);
             PlayerPartPoseStore.remove(handler.player.getUUID());
             SupplementalColliderStore.remove(handler.player.getUUID());
+            INTEGRATION_REQUESTS.remove(handler.player.getUUID());
+            updateEffectiveSettings(server);
         });
 
         ServerPlayNetworking.registerGlobalReceiver(PlayerPartPosePayload.TYPE, (payload, context) -> {
@@ -67,7 +85,38 @@ public final class FlexiCollisionNetworking {
     }
 
     public static void setEnabled(MinecraftServer server, boolean enabled) {
-        ColliderSettings.apply(enabled, ColliderSettings.rootScale(), ColliderSettings.deformable());
+        manuallyEnabled = enabled;
+        updateEffectiveSettings(server);
+    }
+
+    public static void setRootScale(MinecraftServer server, float scale) {
+        ColliderSettings.apply(effectiveEnabled(), scale, effectiveDeformable());
+        sendConfigToAll(server);
+    }
+
+    public static void setDeformable(MinecraftServer server, boolean deformable) {
+        manuallyDeformable = deformable;
+        updateEffectiveSettings(server);
+    }
+
+    /** Keeps Flexi enabled and deformable while a player integration needs articulated colliders. */
+    public static void setPlayerIntegrationEnabled(MinecraftServer server, UUID playerId, boolean enabled) {
+        if (enabled) INTEGRATION_REQUESTS.add(playerId);
+        else INTEGRATION_REQUESTS.remove(playerId);
+        updateEffectiveSettings(server);
+    }
+
+    private static boolean effectiveEnabled() {
+        return manuallyEnabled || !INTEGRATION_REQUESTS.isEmpty();
+    }
+
+    private static boolean effectiveDeformable() {
+        return manuallyDeformable || !INTEGRATION_REQUESTS.isEmpty();
+    }
+
+    private static void updateEffectiveSettings(MinecraftServer server) {
+        boolean enabled = effectiveEnabled();
+        ColliderSettings.apply(enabled, ColliderSettings.rootScale(), effectiveDeformable());
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (enabled) FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
             else FlexiColliderRegistry.unregister(player);
@@ -75,13 +124,7 @@ public final class FlexiCollisionNetworking {
         }
     }
 
-    public static void setRootScale(MinecraftServer server, float scale) {
-        ColliderSettings.apply(ColliderSettings.enabled(), scale, ColliderSettings.deformable());
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) sendConfig(player);
-    }
-
-    public static void setDeformable(MinecraftServer server, boolean deformable) {
-        ColliderSettings.apply(ColliderSettings.enabled(), ColliderSettings.rootScale(), deformable);
+    private static void sendConfigToAll(MinecraftServer server) {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) sendConfig(player);
     }
 

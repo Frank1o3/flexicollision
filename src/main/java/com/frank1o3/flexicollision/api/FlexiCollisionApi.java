@@ -5,6 +5,8 @@ import com.frank1o3.flexicollision.collision.ColliderSettings;
 import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
 import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
 import com.frank1o3.flexicollision.collision.SupplementalColliderStore;
+import com.frank1o3.flexicollision.network.FlexiCollisionNetworking;
+import net.minecraft.server.MinecraftServer;
 
 import java.util.UUID;
 
@@ -23,6 +25,26 @@ public final class FlexiCollisionApi {
     /** Returns whether FlexiCollision's custom collision mode is active. */
     public static boolean isEnabled() {
         return ColliderSettings.enabled();
+    }
+
+    /** Returns whether the active collider mode uses deformable provider data. */
+    public static boolean isDeformable() {
+        return ColliderSettings.deformable();
+    }
+
+    /** Sets the server's manual enable preference; active integration requests can keep Flexi enabled. */
+    public static void setEnabled(MinecraftServer server, boolean enabled) {
+        FlexiCollisionNetworking.setEnabled(server, enabled);
+    }
+
+    /** Sets the server's manual deformable preference; active integration requests can require deformable mode. */
+    public static void setDeformable(MinecraftServer server, boolean deformable) {
+        FlexiCollisionNetworking.setDeformable(server, deformable);
+    }
+
+    /** Requests deformable Flexi collisions on behalf of one player integration. */
+    public static void setPlayerIntegrationEnabled(MinecraftServer server, UUID playerId, boolean enabled) {
+        FlexiCollisionNetworking.setPlayerIntegrationEnabled(server, playerId, enabled);
     }
 
     /** Registers a custom world-space collider provider for an entity. */
