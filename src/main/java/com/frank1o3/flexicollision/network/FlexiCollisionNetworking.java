@@ -18,7 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class FlexiCollisionNetworking {
-    private static final Set<UUID> INTEGRATION_REQUESTS = ConcurrentHashMap.newKeySet();
+    private static final Set<IntegrationRequest> INTEGRATION_REQUESTS = ConcurrentHashMap.newKeySet();
     private static volatile boolean manuallyEnabled;
     private static volatile boolean manuallyDeformable = true;
 
@@ -55,7 +55,7 @@ public final class FlexiCollisionNetworking {
             FlexiColliderRegistry.unregister(handler.player);
             PlayerPartPoseStore.remove(handler.player.getUUID());
             SupplementalColliderStore.remove(handler.player.getUUID());
-            INTEGRATION_REQUESTS.remove(handler.player.getUUID());
+            INTEGRATION_REQUESTS.removeIf(request -> request.playerId().equals(handler.player.getUUID()));
             updateEffectiveSettings(server);
         });
 
@@ -101,8 +101,16 @@ public final class FlexiCollisionNetworking {
 
     /** Keeps Flexi enabled and deformable while a player integration needs articulated colliders. */
     public static void setPlayerIntegrationEnabled(MinecraftServer server, UUID playerId, boolean enabled) {
-        if (enabled) INTEGRATION_REQUESTS.add(playerId);
-        else INTEGRATION_REQUESTS.remove(playerId);
+        setPlayerIntegrationEnabled(server, "legacy", playerId, enabled);
+    }
+
+    /** Keeps Flexi enabled for a player until this named integration releases its request. */
+    public static void setPlayerIntegrationEnabled(MinecraftServer server, String integrationId,
+            UUID playerId, boolean enabled) {
+        if (integrationId == null || integrationId.isBlank() || integrationId.length() > 64 || playerId == null) return;
+        IntegrationRequest request = new IntegrationRequest(integrationId, playerId);
+        if (enabled) INTEGRATION_REQUESTS.add(request);
+        else INTEGRATION_REQUESTS.remove(request);
         updateEffectiveSettings(server);
     }
 
@@ -132,4 +140,6 @@ public final class FlexiCollisionNetworking {
         ServerPlayNetworking.send(player, new ColliderConfigPayload(ColliderSettings.enabled(),
                 ColliderSettings.rootScale(), ColliderSettings.deformable()));
     }
+
+    private record IntegrationRequest(String integrationId, UUID playerId) { }
 }

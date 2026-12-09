@@ -42,9 +42,16 @@ public final class FlexiCollisionApi {
         FlexiCollisionNetworking.setDeformable(server, deformable);
     }
 
-    /** Requests deformable Flexi collisions on behalf of one player integration. */
+    /** @deprecated Use the integration-ID overload when multiple integrations may share a player. */
+    @Deprecated
     public static void setPlayerIntegrationEnabled(MinecraftServer server, UUID playerId, boolean enabled) {
         FlexiCollisionNetworking.setPlayerIntegrationEnabled(server, playerId, enabled);
+    }
+
+    /** Requests deformable collisions under a stable integration ID, independently of other integrations. */
+    public static void setPlayerIntegrationEnabled(MinecraftServer server, String integrationId,
+            UUID playerId, boolean enabled) {
+        FlexiCollisionNetworking.setPlayerIntegrationEnabled(server, integrationId, playerId, enabled);
     }
 
     /** Registers a custom world-space collider provider for an entity. */
