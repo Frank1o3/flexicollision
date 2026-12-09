@@ -4,8 +4,7 @@
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [
 		"EntityMeshCollisionMixin",
-		"EntityPartHitMixin",
-		"PlayerDimensionsMixin"
+		"EntityPartHitMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

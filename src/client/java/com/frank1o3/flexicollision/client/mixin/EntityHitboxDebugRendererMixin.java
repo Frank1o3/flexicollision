@@ -8,7 +8,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.debug.EntityHitboxDebugRenderer;
 import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
-import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -22,7 +21,6 @@ abstract class EntityHitboxDebugRendererMixin {
         if (level == null) return;
         GizmoStyle partStyle = GizmoStyle.stroke(0xFF00FFFF);
         GizmoStyle anchorStyle = GizmoStyle.stroke(0xFFFFFF00);
-        GizmoStyle hitStyle = GizmoStyle.stroke(0xFFFF4040);
         for (var player : level.players()) {
             ColliderProvider provider = FlexiColliderRegistry.get(player);
             if (provider == null) continue;
@@ -31,8 +29,6 @@ abstract class EntityHitboxDebugRendererMixin {
                 ConvexMeshCollider collider = colliders.get(i);
                 Gizmos.cuboid(collider.bounds(), i == 0 ? anchorStyle : partStyle);
             }
-            AABB vanillaHitBounds = player.getBoundingBox();
-            Gizmos.cuboid(vanillaHitBounds, hitStyle);
         }
     }
 }

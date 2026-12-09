@@ -23,9 +23,6 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 					ColliderSettings.apply(payload.enabled(), payload.rootScale(), payload.deformable());
 					if (client.level == null) return;
 					for (var player : client.level.players()) {
-						// Integrated servers share ColliderSettings statics with the client, so the
-						// enabled value may already match even though this client's cached AABB is stale.
-						player.refreshDimensions();
 						if (payload.enabled()) FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
 						else FlexiColliderRegistry.unregister(player);
 					}
