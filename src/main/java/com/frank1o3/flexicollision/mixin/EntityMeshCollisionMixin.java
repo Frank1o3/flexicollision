@@ -11,6 +11,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
@@ -26,5 +27,17 @@ abstract class EntityMeshCollisionMixin {
         if (provider == null) return;
         Vec3 resolved = ConvexMovementSolver.resolve(entity, movement, level, provider);
         if (resolved != null) cir.setReturnValue(resolved);
+    }
+
+    @Redirect(method = "collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;collideWithShapes(Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;Ljava/util/List;)Lnet/minecraft/world/phys/Vec3;"))
+    private Vec3 flexicollision$clipStepAgainstConvexMeshes(Vec3 movement, AABB vanillaBounds,
+            List<VoxelShape> vanillaShapes) {
+        Entity entity = (Entity) (Object) this;
+        ColliderProvider provider = FlexiColliderRegistry.get(entity);
+        if (provider == null) return ConvexMovementSolver.resolveAabb(movement, vanillaBounds, vanillaShapes);
+
+        Vec3 resolved = ConvexMovementSolver.resolve(entity, movement, entity.level(), provider);
+        return resolved == null ? ConvexMovementSolver.resolveAabb(movement, vanillaBounds, vanillaShapes) : resolved;
     }
 }

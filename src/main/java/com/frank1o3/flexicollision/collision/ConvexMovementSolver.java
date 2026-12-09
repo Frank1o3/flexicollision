@@ -5,6 +5,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.ArrayList;
@@ -63,6 +64,40 @@ public final class ConvexMovementSolver {
             }
         }
         return new Vec3(movedX, movedY, movedZ);
+    }
+
+    /** Resolves the vanilla AABB step-up candidate when no Flexi provider is registered. */
+    public static Vec3 resolveAabb(Vec3 movement, AABB bounds, List<VoxelShape> obstacles) {
+        if (obstacles.isEmpty()) return movement;
+        Vec3 moved = Vec3.ZERO;
+        for (Direction.Axis axis : Direction.axisStepOrder(movement)) {
+            double requested = component(movement, axis);
+            if (requested == 0.0) continue;
+            double permitted = Shapes.collide(axis, bounds.move(moved), obstacles, requested);
+            moved = moved.with(axis, permitted);
+        }
+        return moved;
+    }
+
+    /** Returns true when a provider collider has a block surface beneath it within the support range. */
+    public static boolean hasBlockSupport(Entity entity, ColliderProvider provider, double supportDistance) {
+        List<ConvexMeshCollider> colliders = provider.collidersForMovement(entity, Direction.Axis.Y, -supportDistance);
+        if (colliders == null || colliders.isEmpty()) return false;
+        // Providers put their dedicated ground-support collider first for downward movement.
+        ConvexMeshCollider support = colliders.get(0);
+        if (support == null) return false;
+        AABB bounds = support.bounds();
+        AABB probe = new AABB(bounds.minX, bounds.minY - supportDistance, bounds.minZ,
+                bounds.maxX, bounds.minY + CONTACT_EPSILON, bounds.maxZ);
+        for (VoxelShape shape : entity.level().getBlockCollisions(entity, probe)) {
+            for (AABB block : shape.toAabbs()) {
+                if (block.maxY <= bounds.minY + CONTACT_EPSILON
+                        && block.maxY >= bounds.minY - supportDistance - CONTACT_EPSILON
+                        && block.maxX > bounds.minX && block.minX < bounds.maxX
+                        && block.maxZ > bounds.minZ && block.minZ < bounds.maxZ) return true;
+            }
+        }
+        return false;
     }
 
     private static double clipAgainstBox(Vec3[] vertices, List<Vec3> axes, AABB box,
