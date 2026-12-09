@@ -27,6 +27,11 @@ public final class SupplementalColliderStore {
         return boxes == null ? null : boxes.clone();
     }
 
+    public static int boxCount(UUID playerId) {
+        float[] boxes = playerId == null ? null : BOXES.get(playerId);
+        return boxes == null ? 0 : boxes.length / COMPONENTS_PER_BOX;
+    }
+
     public static void remove(UUID playerId) {
         if (playerId != null) BOXES.remove(playerId);
     }

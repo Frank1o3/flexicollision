@@ -43,8 +43,11 @@ public final class FlexiCollisionNetworking {
             if (ColliderSettings.enabled()) FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
             sendConfig(player);
             for (ServerPlayer other : PlayerLookup.all(server)) {
-                float[] pose = PlayerPartPoseStore.get(other.getUUID());
-                if (pose != null && other != player) ServerPlayNetworking.send(player, new PlayerPartPosePayload(other.getUUID(), pose));
+                float[] pose = PlayerPartPoseStore.getSnapshot(other.getUUID());
+                int partMask = PlayerPartPoseStore.partMask(other.getUUID());
+                if (pose != null && other != player) {
+                    ServerPlayNetworking.send(player, new PlayerPartPosePayload(other.getUUID(), partMask, pose));
+                }
                 float[] boxes = SupplementalColliderStore.get(other.getUUID());
                 if (boxes != null && other != player) {
                     ServerPlayNetworking.send(player, new SupplementalColliderPayload(other.getUUID(), boxes));
@@ -63,9 +66,9 @@ public final class FlexiCollisionNetworking {
             ServerPlayer sender = context.player();
             if (!sender.getUUID().equals(payload.playerId())) return;
             float[] pose = payload.values();
-            if (!PlayerPartPoseStore.valid(pose)) return;
-            PlayerPartPoseStore.update(sender.getUUID(), pose);
-            PlayerPartPosePayload relayed = new PlayerPartPosePayload(sender.getUUID(), pose);
+            if (!PlayerPartPoseStore.validPartial(pose, payload.partMask())) return;
+            PlayerPartPoseStore.updatePartial(sender.getUUID(), pose, payload.partMask());
+            PlayerPartPosePayload relayed = new PlayerPartPosePayload(sender.getUUID(), payload.partMask(), pose);
             for (ServerPlayer observer : PlayerLookup.tracking(sender)) {
                 ServerPlayNetworking.send(observer, relayed);
             }

@@ -2,6 +2,8 @@ package com.frank1o3.flexicollision.command;
 
 import com.frank1o3.flexicollision.collision.ColliderSettings;
 import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
+import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
+import com.frank1o3.flexicollision.collision.SupplementalColliderStore;
 import com.frank1o3.flexicollision.network.FlexiCollisionNetworking;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.FloatArgumentType;
@@ -22,9 +24,20 @@ public final class FlexiCollisionCommands {
                 .then(Commands.literal("status").executes(context -> {
                     var entity = context.getSource().getEntity();
                     boolean providerRegistered = entity != null && FlexiColliderRegistry.get(entity) != null;
+                    int integrationBoxes = entity == null ? 0 : SupplementalColliderStore.boxCount(entity.getUUID());
+                    boolean capturedPose = entity != null && PlayerPartPoseStore.hasPose(entity.getUUID());
+                    int capturedParts = entity == null ? 0 : PlayerPartPoseStore.capturedPartCount(entity.getUUID());
+                    String source = !providerRegistered ? "inactive"
+                            : integrationBoxes >= SupplementalColliderStore.BODY_BOX_COUNT ? "integration boxes"
+                            : ColliderSettings.deformable() && capturedParts > 0 ? "captured pose"
+                            : ColliderSettings.deformable() ? "static fallback (pose missing)" : "static reference";
                     String message = "FlexiCollision enabled=" + ColliderSettings.enabled()
                             + ", deformable=" + ColliderSettings.deformable()
-                            + ", provider=" + (providerRegistered ? "registered" : "not registered") + ".";
+                            + ", provider=" + (providerRegistered ? "registered" : "not registered")
+                            + ", source=" + source
+                            + ", pose=" + (capturedPose ? "available" : "partial/missing")
+                            + " (" + capturedParts + "/" + PlayerPartPoseStore.PART_COUNT + " parts)"
+                            + ", integrationBoxes=" + integrationBoxes + ".";
                     context.getSource().sendSuccess(() -> Component.literal(message), false);
                     return 1;
                 }))

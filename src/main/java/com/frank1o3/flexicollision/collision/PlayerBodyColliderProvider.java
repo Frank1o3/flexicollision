@@ -110,7 +110,6 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
 
     private static List<ConvexMeshCollider> partColliders(Entity entity) {
         UUID uuid = entity.getUUID();
-        float[] pose = ColliderSettings.deformable() ? PlayerPartPoseStore.get(uuid) : null;
         Vec3 origin = entity.position();
         float bodyYaw = entity instanceof LivingEntity living ? living.yBodyRot : entity.getYRot();
         double yaw = -bodyYaw * (Math.PI / 180.0);
@@ -119,13 +118,13 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
 
         for (int part = 0; part < PlayerPartPoseStore.PART_COUNT; part++) {
             List<Vec3> vertices = new ArrayList<>(PlayerPartPoseStore.VERTEX_COUNT);
-            int offset = part * PART_VALUES;
+            float[] pose = ColliderSettings.deformable() ? PlayerPartPoseStore.getPart(uuid, part) : null;
             if (pose == null) {
                 float[] box = DEFAULT_PARTS[part];
                 vertices.addAll(boxVertices(origin, box, cos, sin));
             } else {
                 for (int vertex = 0; vertex < PlayerPartPoseStore.VERTEX_COUNT; vertex++) {
-                    int i = offset + vertex * PlayerPartPoseStore.COMPONENTS;
+                    int i = vertex * PlayerPartPoseStore.COMPONENTS;
                     double x = pose[i], y = pose[i + 1], z = pose[i + 2];
                     vertices.add(new Vec3(origin.x + x * cos + z * sin, origin.y + y,
                             origin.z - x * sin + z * cos));

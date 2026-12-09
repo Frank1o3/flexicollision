@@ -28,7 +28,8 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 					}
 				}));
 		ClientPlayNetworking.registerGlobalReceiver(PlayerPartPosePayload.TYPE, (payload, context) ->
-				context.client().execute(() -> PlayerPartPoseStore.update(payload.playerId(), payload.values())));
+				context.client().execute(() -> PlayerPartPoseStore.updatePartial(
+						payload.playerId(), payload.values(), payload.partMask())));
 		ClientPlayNetworking.registerGlobalReceiver(SupplementalColliderPayload.TYPE, (payload, context) ->
 				context.client().execute(() -> SupplementalColliderStore.update(payload.playerId(), payload.boxes())));
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -37,8 +38,9 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 				FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
 			}
 			if (client.player == null || !ClientPlayNetworking.canSend(PlayerPartPosePayload.TYPE)) return;
-			float[] pose = PlayerPartPoseStore.get(client.player.getUUID());
-			if (pose != null) ClientPlayNetworking.send(new PlayerPartPosePayload(client.player.getUUID(), pose));
+			float[] pose = PlayerPartPoseStore.getSnapshot(client.player.getUUID());
+			if (pose != null) ClientPlayNetworking.send(new PlayerPartPosePayload(
+					client.player.getUUID(), PlayerPartPoseStore.partMask(client.player.getUUID()), pose));
 			if (ClientPlayNetworking.canSend(SupplementalColliderPayload.TYPE)) {
 				float[] boxes = SupplementalColliderStore.get(client.player.getUUID());
 				if (boxes != null) ClientPlayNetworking.send(new SupplementalColliderPayload(client.player.getUUID(), boxes));

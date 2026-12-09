@@ -88,7 +88,8 @@ public final class ConvexMovementSolver {
         boolean horizontalCollision = clipped.x != movement.x || clipped.z != movement.z;
         boolean landedThisMove = movement.y < 0.0 && clipped.y != movement.y;
         double stepHeight = entity.maxUpStep();
-        if (!horizontalCollision || stepHeight <= 0.0 || (!entity.onGround() && !landedThisMove)) return clipped;
+        boolean customGrounded = entity.onGround() || hasBlockSupport(entity, provider, 0.08);
+        if (!horizontalCollision || stepHeight <= 0.0 || (!customGrounded && !landedThisMove)) return clipped;
 
         AABB bounds = null;
         for (ConvexMeshCollider collider : provider.colliders(entity)) {
