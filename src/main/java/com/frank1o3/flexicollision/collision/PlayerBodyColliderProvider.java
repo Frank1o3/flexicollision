@@ -1,15 +1,18 @@
 package com.frank1o3.flexicollision.collision;
 
+import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.core.Direction;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
-/** Uses the rendered head, torso, arms, and legs plus a small foot support collider. */
+/** Uses native AABBs for the articulated body and convex meshes for soft-body attachments. */
 public final class PlayerBodyColliderProvider implements ColliderProvider {
     public static final PlayerBodyColliderProvider INSTANCE = new PlayerBodyColliderProvider();
     private static final int PART_VALUES = PlayerPartPoseStore.VERTEX_COUNT * PlayerPartPoseStore.COMPONENTS;
@@ -21,136 +24,150 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
             {-0.125f, 0.0f, -0.125f, 0.0f, 0.80f, 0.125f}, // left leg
             {0.0f, 0.0f, -0.125f, 0.125f, 0.80f, 0.125f} // right leg
     };
+    // Key by Entity identity, not UUID: an integrated server and its client use
+    // distinct Entity instances for the same player and must not share world-space vertices.
+    private static final Map<Entity, CachedBreastMeshes> BREAST_MESH_CACHE = new ConcurrentHashMap<>();
 
     private PlayerBodyColliderProvider() { }
 
+    /** Custom deformable meshes; ordinary limbs remain native AABB colliders. */
     @Override
     public List<ConvexMeshCollider> colliders(Entity entity) {
-        List<ConvexMeshCollider> result = new ArrayList<>(PlayerPartPoseStore.PART_COUNT + 1);
-        result.add(rootCore(entity));
-        result.addAll(integratedBodyColliders(entity));
-        result.addAll(supplementalColliders(entity));
+        List<ConvexMeshCollider> result = new ArrayList<>(2);
+        DeformableColliderStore.MeshPair meshes = DeformableColliderStore.get(entity.getUUID());
+        if (meshes != null) {
+            CachedBreastMeshes cached = BREAST_MESH_CACHE.computeIfAbsent(entity, ignored -> new CachedBreastMeshes());
+            synchronized (cached) {
+                cached.left = updateMesh(cached.left, entity, meshes.left());
+                cached.right = updateMesh(cached.right, entity, meshes.right());
+                if (cached.left != null) result.add(cached.left);
+                if (cached.right != null) result.add(cached.right);
+            }
+        } else {
+            BREAST_MESH_CACHE.remove(entity);
+        }
         return List.copyOf(result);
     }
 
     @Override
-    public List<ConvexMeshCollider> collidersForMovement(Entity entity, Direction.Axis axis, double amount) {
-        List<ConvexMeshCollider> parts = integratedBodyColliders(entity);
-        List<ConvexMeshCollider> supplemental = supplementalColliders(entity);
-        if (!supplemental.isEmpty()) {
-            parts = new ArrayList<>(parts);
-            parts.addAll(supplemental);
-        }
-        if (axis == Direction.Axis.Y && amount < 0.0) {
-            List<ConvexMeshCollider> result = new ArrayList<>(parts.size() + 1);
-            result.add(rootCore(entity));
-            result.addAll(parts);
+    public List<AABB> aabbColliders(Entity entity) {
+        List<AABB> result = new ArrayList<>(PlayerPartPoseStore.PART_COUNT + 1);
+        result.add(rootSupport(entity));
+        result.addAll(bodyAabbs(entity));
+        return List.copyOf(result);
+    }
+
+    @Override
+    public List<AABB> aabbsForMovement(Entity entity, Direction.Axis axis, double amount) {
+        // The root core is only a broad support probe. Including its vanilla-sized
+        // footprint in downward clipping recreates the exact edge bridging that
+        // custom player colliders are meant to remove (for example, over narrow gaps).
+        return bodyAabbs(entity);
+    }
+
+    @Override
+    public List<AABB> hitAabbs(Entity entity) {
+        return bodyAabbs(entity);
+    }
+
+    @Override
+    public AABB supportAabb(Entity entity) {
+        return rootSupport(entity);
+    }
+
+    private static List<AABB> bodyAabbs(Entity entity) {
+        UUID uuid = entity.getUUID();
+        float[] supplied = SupplementalColliderStore.get(uuid);
+        List<AABB> result = new ArrayList<>(PlayerPartPoseStore.PART_COUNT);
+        if (supplied != null && supplied.length >= SupplementalColliderStore.BODY_BOX_COUNT
+                * SupplementalColliderStore.COMPONENTS_PER_BOX) {
+            for (int part = 0; part < PlayerPartPoseStore.PART_COUNT; part++) {
+                int offset = (part + 1) * SupplementalColliderStore.COMPONENTS_PER_BOX;
+                result.add(localBox(entity, supplied, offset));
+            }
             return List.copyOf(result);
         }
-        return parts;
-    }
-
-    @Override
-    public List<ConvexMeshCollider> hitColliders(Entity entity) {
-        List<ConvexMeshCollider> result = new ArrayList<>(integratedBodyColliders(entity));
-        result.addAll(supplementalColliders(entity));
-        return List.copyOf(result);
-    }
-
-    private static List<ConvexMeshCollider> supplementalColliders(Entity entity) {
-        float[] boxes = SupplementalColliderStore.get(entity.getUUID());
-        int firstBreast = SupplementalColliderStore.BODY_BOX_COUNT * SupplementalColliderStore.COMPONENTS_PER_BOX;
-        if (boxes == null || boxes.length <= firstBreast) return List.of();
-
-        Vec3 origin = entity.position();
-        float bodyYaw = entity instanceof LivingEntity living ? living.yBodyRot : entity.getYRot();
-        double yaw = -bodyYaw * (Math.PI / 180.0);
-        double cos = Math.cos(yaw), sin = Math.sin(yaw);
-        List<ConvexMeshCollider> result = new ArrayList<>((boxes.length - firstBreast)
-                / SupplementalColliderStore.COMPONENTS_PER_BOX);
-        for (int offset = firstBreast; offset < boxes.length; offset += SupplementalColliderStore.COMPONENTS_PER_BOX) {
-            if (boxes[offset] == 0.0f && boxes[offset + 1] == 0.0f && boxes[offset + 2] == 0.0f
-                    && boxes[offset + 3] == 0.0f && boxes[offset + 4] == 0.0f && boxes[offset + 5] == 0.0f) continue;
-            result.add(new ConvexMeshCollider(boxVertices(origin,
-                    new float[]{boxes[offset], boxes[offset + 1], boxes[offset + 2],
-                            boxes[offset + 3], boxes[offset + 4], boxes[offset + 5]}, cos, sin)));
-        }
-        return List.copyOf(result);
-    }
-
-    private static List<ConvexMeshCollider> integratedBodyColliders(Entity entity) {
-        float[] boxes = SupplementalColliderStore.get(entity.getUUID());
-        if (boxes == null || boxes.length < SupplementalColliderStore.BODY_BOX_COUNT
-                * SupplementalColliderStore.COMPONENTS_PER_BOX) return partColliders(entity);
-
-        Vec3 origin = entity.position();
-        float bodyYaw = entity instanceof LivingEntity living ? living.yBodyRot : entity.getYRot();
-        double yaw = -bodyYaw * (Math.PI / 180.0);
-        double cos = Math.cos(yaw), sin = Math.sin(yaw);
-        List<ConvexMeshCollider> result = new ArrayList<>(PlayerPartPoseStore.PART_COUNT);
-        // Box zero is Anatomica's narrow ground-support core. The following six
-        // boxes map torso, head, arms, and legs onto FlexiCollision's body parts.
-        for (int part = 0; part < PlayerPartPoseStore.PART_COUNT; part++) {
-            int offset = (part + 1) * SupplementalColliderStore.COMPONENTS_PER_BOX;
-            result.add(new ConvexMeshCollider(boxVertices(origin,
-                    new float[]{boxes[offset], boxes[offset + 1], boxes[offset + 2],
-                            boxes[offset + 3], boxes[offset + 4], boxes[offset + 5]}, cos, sin)));
-        }
-        return List.copyOf(result);
-    }
-
-    private static ConvexMeshCollider rootCore(Entity entity) {
-        double scale = ColliderSettings.rootScale();
-        double width = entity instanceof net.minecraft.world.entity.player.Player ? 0.6 : entity.getBbWidth();
-        double entityHeight = entity instanceof net.minecraft.world.entity.player.Player ? 1.8 : entity.getBbHeight();
-        double halfWidth = width * scale * 0.5;
-        double height = entityHeight * scale;
-        return box(entity.position(), -halfWidth, 0, -halfWidth, halfWidth, height, halfWidth);
-    }
-
-    private static List<ConvexMeshCollider> partColliders(Entity entity) {
-        UUID uuid = entity.getUUID();
-        Vec3 origin = entity.position();
-        float bodyYaw = entity instanceof LivingEntity living ? living.yBodyRot : entity.getYRot();
-        double yaw = -bodyYaw * (Math.PI / 180.0);
-        double cos = Math.cos(yaw), sin = Math.sin(yaw);
-        List<ConvexMeshCollider> colliders = new ArrayList<>(PlayerPartPoseStore.PART_COUNT);
 
         for (int part = 0; part < PlayerPartPoseStore.PART_COUNT; part++) {
-            List<Vec3> vertices = new ArrayList<>(PlayerPartPoseStore.VERTEX_COUNT);
-            float[] pose = ColliderSettings.deformable() ? PlayerPartPoseStore.getPart(uuid, part) : null;
-            if (pose == null) {
-                float[] box = DEFAULT_PARTS[part];
-                vertices.addAll(boxVertices(origin, box, cos, sin));
-            } else {
-                for (int vertex = 0; vertex < PlayerPartPoseStore.VERTEX_COUNT; vertex++) {
-                    int i = vertex * PlayerPartPoseStore.COMPONENTS;
-                    double x = pose[i], y = pose[i + 1], z = pose[i + 2];
-                    vertices.add(new Vec3(origin.x + x * cos + z * sin, origin.y + y,
-                            origin.z - x * sin + z * cos));
-                }
-            }
-            colliders.add(new ConvexMeshCollider(vertices));
+            float[] localBounds = ColliderSettings.deformable() ? capturedPartBounds(uuid, part) : null;
+            result.add(localBox(entity, localBounds == null ? DEFAULT_PARTS[part] : localBounds, 0));
         }
-        return List.copyOf(colliders);
+        return List.copyOf(result);
     }
 
-    private static List<Vec3> boxVertices(Vec3 origin, float[] box, double cos, double sin) {
-        List<Vec3> result = new ArrayList<>(8);
+    private static float[] capturedPartBounds(UUID uuid, int part) {
+        float[] vertices = PlayerPartPoseStore.getPart(uuid, part);
+        if (vertices == null) return null;
+        float[] bounds = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
+        for (int i = 0; i < PART_VALUES; i += 3) {
+            bounds[0] = Math.min(bounds[0], vertices[i]);
+            bounds[1] = Math.min(bounds[1], vertices[i + 1]);
+            bounds[2] = Math.min(bounds[2], vertices[i + 2]);
+            bounds[3] = Math.max(bounds[3], vertices[i]);
+            bounds[4] = Math.max(bounds[4], vertices[i + 1]);
+            bounds[5] = Math.max(bounds[5], vertices[i + 2]);
+        }
+        return bounds;
+    }
+
+    private static AABB localBox(Entity entity, float[] box, int offset) {
+        Vec3 origin = entity.position();
+        double yaw = yaw(entity);
+        double cos = Math.cos(yaw), sin = Math.sin(yaw);
+        double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
         for (int corner = 0; corner < 8; corner++) {
-            double x = (corner & 1) == 0 ? box[0] : box[3];
-            double y = (corner & 2) == 0 ? box[1] : box[4];
-            double z = (corner & 4) == 0 ? box[2] : box[5];
-            result.add(new Vec3(origin.x + x * cos + z * sin, origin.y + y,
+            double x = box[offset + ((corner & 1) == 0 ? 0 : 3)];
+            double y = box[offset + ((corner & 2) == 0 ? 1 : 4)];
+            double z = box[offset + ((corner & 4) == 0 ? 2 : 5)];
+            double worldX = origin.x + x * cos + z * sin;
+            double worldZ = origin.z - x * sin + z * cos;
+            minX = Math.min(minX, worldX); maxX = Math.max(maxX, worldX);
+            minY = Math.min(minY, origin.y + y); maxY = Math.max(maxY, origin.y + y);
+            minZ = Math.min(minZ, worldZ); maxZ = Math.max(maxZ, worldZ);
+        }
+        return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    private static ConvexMeshCollider updateMesh(ConvexMeshCollider collider, Entity entity, float[] localVertices) {
+        if (localVertices.length == 0) return null;
+        Vec3 origin = entity.position();
+        double yaw = yaw(entity);
+        double cos = Math.cos(yaw), sin = Math.sin(yaw);
+        List<Vec3> worldVertices = new ArrayList<>(localVertices.length / 3);
+        for (int i = 0; i < localVertices.length; i += 3) {
+            double x = localVertices[i], y = localVertices[i + 1], z = localVertices[i + 2];
+            worldVertices.add(new Vec3(origin.x + x * cos + z * sin, origin.y + y,
                     origin.z - x * sin + z * cos));
         }
-        return result;
+        if (collider == null) return new ConvexMeshCollider(worldVertices);
+        collider.updateVertices(worldVertices);
+        return collider;
     }
 
-    private static ConvexMeshCollider box(Vec3 origin, double minX, double minY, double minZ,
-            double maxX, double maxY, double maxZ) {
-        return new ConvexMeshCollider(boxVertices(origin,
-                new float[]{(float) minX, (float) minY, (float) minZ, (float) maxX, (float) maxY, (float) maxZ},
-                1.0, 0.0));
+    public static void removeCachedMeshes(UUID playerId) {
+        if (playerId != null) BREAST_MESH_CACHE.keySet().removeIf(entity -> playerId.equals(entity.getUUID()));
+    }
+
+    public static void clearCachedMeshes() { BREAST_MESH_CACHE.clear(); }
+
+    private static final class CachedBreastMeshes {
+        private ConvexMeshCollider left;
+        private ConvexMeshCollider right;
+    }
+
+    private static AABB rootSupport(Entity entity) {
+        double scale = ColliderSettings.rootScale();
+        double width = entity instanceof net.minecraft.world.entity.player.Player ? 0.6 : entity.getBbWidth();
+        double halfWidth = width * scale * 0.5;
+        Vec3 origin = entity.position();
+        return new AABB(origin.x - halfWidth, origin.y, origin.z - halfWidth,
+                origin.x + halfWidth, origin.y + 0.05, origin.z + halfWidth);
+    }
+
+    private static double yaw(Entity entity) {
+        float bodyYaw = entity instanceof LivingEntity living ? living.yBodyRot : entity.getYRot();
+        return -bodyYaw * (Math.PI / 180.0);
     }
 }

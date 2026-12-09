@@ -2,6 +2,7 @@ package com.frank1o3.flexicollision.api;
 
 import com.frank1o3.flexicollision.collision.ColliderProvider;
 import com.frank1o3.flexicollision.collision.ColliderSettings;
+import com.frank1o3.flexicollision.collision.DeformableColliderStore;
 import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
 import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
 import com.frank1o3.flexicollision.collision.SupplementalColliderStore;
@@ -27,7 +28,7 @@ public final class FlexiCollisionApi {
         return ColliderSettings.enabled();
     }
 
-    /** Returns whether the active collider mode uses deformable provider data. */
+    /** Returns whether FlexiCollision uses captured animated poses for its built-in body AABBs. */
     public static boolean isDeformable() {
         return ColliderSettings.deformable();
     }
@@ -37,9 +38,14 @@ public final class FlexiCollisionApi {
         FlexiCollisionNetworking.setEnabled(server, enabled);
     }
 
-    /** Sets the server's manual deformable preference; active integration requests can require deformable mode. */
+    /** Sets the server's global built-in pose-capture mode; supplied mesh colliders remain independent. */
     public static void setDeformable(MinecraftServer server, boolean deformable) {
         FlexiCollisionNetworking.setDeformable(server, deformable);
+    }
+
+    /** Enables or disables FlexiCollision for one player while keeping other players unchanged. */
+    public static void setPlayerCollisionEnabled(MinecraftServer server, UUID playerId, boolean enabled) {
+        FlexiCollisionNetworking.setPlayerCollisionEnabled(server, playerId, enabled);
     }
 
     /** @deprecated Use the integration-ID overload when multiple integrations may share a player. */
@@ -48,7 +54,7 @@ public final class FlexiCollisionApi {
         FlexiCollisionNetworking.setPlayerIntegrationEnabled(server, playerId, enabled);
     }
 
-    /** Requests deformable collisions under a stable integration ID, independently of other integrations. */
+    /** Requests FlexiCollision movement handling under a stable ID without changing global deformable mode. */
     public static void setPlayerIntegrationEnabled(MinecraftServer server, String integrationId,
             UUID playerId, boolean enabled) {
         FlexiCollisionNetworking.setPlayerIntegrationEnabled(server, integrationId, playerId, enabled);
@@ -79,12 +85,24 @@ public final class FlexiCollisionApi {
     }
 
     /**
-     * Supplies seven yaw-local core/body AABBs, optionally followed by ten
-     * deformable breast-layer AABBs. Values are minX/minY/minZ/maxX/maxY/maxZ
-     * in blocks relative to the player's feet. Pass an empty array to clear
-     * the integration data and use FlexiCollision's captured model parts.
+     * Supplies seven yaw-local support/body AABBs. Values are
+     * minX/minY/minZ/maxX/maxY/maxZ in blocks relative to the player's feet.
+     * Pass an empty array to clear the integration data and use FlexiCollision's
+     * captured model parts. Deformable attachments should use
+     * {@link #updateDeformableColliders(UUID, float[], float[])}.
      */
     public static void updateSupplementalBoxes(UUID playerId, float[] boxes) {
         SupplementalColliderStore.update(playerId, boxes);
+    }
+
+    /**
+     * Supplies one player-relative deformable convex point cloud per side, independently
+     * of the global deformable pose-capture setting. Each
+     * array is xyz triples in blocks relative to the player's feet; pass an
+     * empty array to clear that side. The owning client publishes changes to
+     * its server through FlexiCollision's collider payload.
+     */
+    public static void updateDeformableColliders(UUID playerId, float[] leftVertices, float[] rightVertices) {
+        DeformableColliderStore.update(playerId, leftVertices, rightVertices);
     }
 }

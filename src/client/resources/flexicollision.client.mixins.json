@@ -1,6 +1,7 @@
 {
 	"required": true,
 	"package": "com.frank1o3.flexicollision.client.mixin",
+	"plugin": "com.frank1o3.flexicollision.mixin.FlexiCollisionMixinPlugin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"PlayerModelMixin",

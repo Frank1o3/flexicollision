@@ -4,11 +4,13 @@ import net.minecraft.world.entity.Entity;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Stores custom collider providers by entity UUID. */
 public final class FlexiColliderRegistry {
     private static final Map<UUID, ColliderProvider> PROVIDERS = new ConcurrentHashMap<>();
+    private static final Set<UUID> DISABLED_PLAYERS = ConcurrentHashMap.newKeySet();
 
     private FlexiColliderRegistry() { }
 
@@ -22,8 +24,31 @@ public final class FlexiColliderRegistry {
     }
 
     public static ColliderProvider get(Entity entity) {
-        return entity == null ? null : PROVIDERS.get(entity.getUUID());
+        return entity == null || !isPlayerEnabled(entity.getUUID()) ? null : PROVIDERS.get(entity.getUUID());
     }
 
-    public static void clear() { PROVIDERS.clear(); }
+    /** Enables or disables custom collision processing for this entity UUID. */
+    public static void setPlayerEnabled(UUID playerId, boolean enabled) {
+        if (playerId == null) return;
+        if (enabled) DISABLED_PLAYERS.remove(playerId);
+        else DISABLED_PLAYERS.add(playerId);
+    }
+
+    public static boolean isPlayerEnabled(UUID playerId) {
+        return playerId != null && !DISABLED_PLAYERS.contains(playerId);
+    }
+
+    public static void clearPlayerState(UUID playerId) {
+        if (playerId != null) {
+            PROVIDERS.remove(playerId);
+            DISABLED_PLAYERS.remove(playerId);
+            MovementCollisionDiagnostics.clear(playerId);
+        }
+    }
+
+    public static void clear() {
+        PROVIDERS.clear();
+        DISABLED_PLAYERS.clear();
+        MovementCollisionDiagnostics.clear();
+    }
 }

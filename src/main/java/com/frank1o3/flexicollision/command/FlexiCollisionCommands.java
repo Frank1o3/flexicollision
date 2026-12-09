@@ -2,6 +2,7 @@ package com.frank1o3.flexicollision.command;
 
 import com.frank1o3.flexicollision.collision.ColliderSettings;
 import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
+import com.frank1o3.flexicollision.collision.MovementCollisionDiagnostics;
 import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
 import com.frank1o3.flexicollision.collision.SupplementalColliderStore;
 import com.frank1o3.flexicollision.network.FlexiCollisionNetworking;
@@ -25,6 +26,10 @@ public final class FlexiCollisionCommands {
                     var entity = context.getSource().getEntity();
                     boolean providerRegistered = entity != null && FlexiColliderRegistry.get(entity) != null;
                     int integrationBoxes = entity == null ? 0 : SupplementalColliderStore.boxCount(entity.getUUID());
+                    int nativeAabbs = entity == null || !providerRegistered ? 0
+                            : FlexiColliderRegistry.get(entity).aabbColliders(entity).size();
+                    int customMeshes = entity == null || !providerRegistered ? 0
+                            : FlexiColliderRegistry.get(entity).colliders(entity).size();
                     boolean capturedPose = entity != null && PlayerPartPoseStore.hasPose(entity.getUUID());
                     int capturedParts = entity == null ? 0 : PlayerPartPoseStore.capturedPartCount(entity.getUUID());
                     String source = !providerRegistered ? "inactive"
@@ -35,9 +40,12 @@ public final class FlexiCollisionCommands {
                             + ", deformable=" + ColliderSettings.deformable()
                             + ", provider=" + (providerRegistered ? "registered" : "not registered")
                             + ", source=" + source
+                            + ", nativeAABBs=" + nativeAabbs
+                            + ", customMeshes=" + customMeshes
                             + ", pose=" + (capturedPose ? "available" : "partial/missing")
                             + " (" + capturedParts + "/" + PlayerPartPoseStore.PART_COUNT + " parts)"
-                            + ", integrationBoxes=" + integrationBoxes + ".";
+                            + ", integrationBoxes=" + integrationBoxes
+                            + ", " + MovementCollisionDiagnostics.describe(entity) + ".";
                     context.getSource().sendSuccess(() -> Component.literal(message), false);
                     return 1;
                 }))
@@ -64,7 +72,7 @@ public final class FlexiCollisionCommands {
                         .then(Commands.literal("off").executes(context -> {
                             FlexiCollisionNetworking.setDeformable(context.getSource().getServer(), false);
                             String message = ColliderSettings.deformable()
-                                    ? "Deformable mode remains on because an integration requires it."
+                                    ? "Deformable mode remains on because FlexiCollision's global setting is active."
                                     : "FlexiCollision static reference colliders on.";
                             context.getSource().sendSuccess(() -> Component.literal(message), true);
                             return 1;

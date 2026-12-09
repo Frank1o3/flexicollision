@@ -4,7 +4,7 @@ package com.frank1o3.flexicollision.collision;
 public final class ColliderSettings {
     private static volatile boolean enabled;
     private static volatile float rootScale = 0.5f;
-    private static volatile boolean deformable = true;
+    private static volatile boolean deformable;
 
     private ColliderSettings() { }
 

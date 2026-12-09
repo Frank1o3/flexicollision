@@ -1,6 +1,7 @@
 package com.frank1o3.flexicollision.client.mixin;
 
 import com.frank1o3.flexicollision.collision.ColliderProvider;
+import com.frank1o3.flexicollision.collision.ColliderSettings;
 import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
 import com.frank1o3.flexicollision.collision.PlayerBodyColliderProvider;
 import com.frank1o3.flexicollision.collision.ConvexMeshCollider;
@@ -18,16 +19,27 @@ abstract class EntityHitboxDebugRendererMixin {
     @Inject(method = "emitGizmos", at = @At("TAIL"))
     private void flexicollision$drawPartHitboxes(CallbackInfo ci) {
         var level = Minecraft.getInstance().level;
-        if (level == null) return;
-        GizmoStyle partStyle = GizmoStyle.stroke(0xFF00FFFF);
+        if (level == null || !ColliderSettings.enabled()) return;
+        GizmoStyle[] partStyles = {
+                GizmoStyle.stroke(0xFF00FFFF), // support probe
+                GizmoStyle.stroke(0xFF40E0D0), // torso
+                GizmoStyle.stroke(0xFFFF4040), // head
+                GizmoStyle.stroke(0xFF40FF40), // left arm
+                GizmoStyle.stroke(0xFF4080FF), // right arm
+                GizmoStyle.stroke(0xFFFFFF40), // left leg
+                GizmoStyle.stroke(0xFFFF40FF)  // right leg
+        };
         GizmoStyle anchorStyle = GizmoStyle.stroke(0xFFFFFF00);
+        GizmoStyle meshStyle = GizmoStyle.stroke(0xFFFF40FF);
         for (var player : level.players()) {
             ColliderProvider provider = FlexiColliderRegistry.get(player);
             if (provider == null) continue;
-            var colliders = provider.colliders(player);
-            for (int i = 0; i < colliders.size(); i++) {
-                ConvexMeshCollider collider = colliders.get(i);
-                Gizmos.cuboid(collider.bounds(), i == 0 ? anchorStyle : partStyle);
+            var aabbs = provider.aabbColliders(player);
+            for (int i = 0; i < aabbs.size(); i++) {
+                Gizmos.cuboid(aabbs.get(i), i == 0 ? anchorStyle : partStyles[Math.min(i, partStyles.length - 1)]);
+            }
+            for (ConvexMeshCollider collider : provider.colliders(player)) {
+                Gizmos.cuboid(collider.bounds(), meshStyle);
             }
         }
     }

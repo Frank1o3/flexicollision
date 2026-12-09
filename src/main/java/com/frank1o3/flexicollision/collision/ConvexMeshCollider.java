@@ -13,6 +13,7 @@ import java.util.Optional;
  */
 public final class ConvexMeshCollider {
     private volatile Vec3[] vertices;
+    private volatile List<Vec3> separatingAxes;
 
     public ConvexMeshCollider(List<Vec3> vertices) {
         if (vertices == null || vertices.size() < 4) {
@@ -23,7 +24,34 @@ public final class ConvexMeshCollider {
 
     /** Replaces the collider's current mesh points without replacing its identity. */
     public void updateVertices(List<Vec3> vertices) {
-        this.vertices = validated(vertices);
+        Vec3[] next = validated(vertices);
+        Vec3[] previous = this.vertices;
+        if (previous == null || !sameShape(previous, next)) this.separatingAxes = null;
+        this.vertices = next;
+    }
+
+    private static boolean sameShape(Vec3[] first, Vec3[] second) {
+        if (first.length != second.length) return false;
+        Vec3 firstOrigin = first[0], secondOrigin = second[0];
+        for (int i = 1; i < first.length; i++) {
+            Vec3 firstRelative = first[i].subtract(firstOrigin);
+            Vec3 secondRelative = second[i].subtract(secondOrigin);
+            if (firstRelative.distanceToSqr(secondRelative) > 1.0e-16) return false;
+        }
+        return true;
+    }
+
+    List<Vec3> separatingAxes() {
+        List<Vec3> cached = separatingAxes;
+        if (cached != null) return cached;
+        synchronized (this) {
+            cached = separatingAxes;
+            if (cached == null) {
+                cached = List.copyOf(ConvexMovementSolver.separatingAxes(vertices));
+                separatingAxes = cached;
+            }
+        }
+        return cached;
     }
 
     private static Vec3[] validated(List<Vec3> vertices) {

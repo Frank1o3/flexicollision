@@ -3,6 +3,8 @@ package com.frank1o3.flexicollision.collision;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -11,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
 
-/** Clips an entity's movement against blocks and entities using convex mesh colliders. */
+/** Clips movement with native Minecraft AABBs and custom convex meshes. */
 public final class ConvexMovementSolver {
     private static final double EPSILON = 1.0e-8;
     private static final double CONTACT_EPSILON = 1.0e-7;
@@ -23,21 +25,76 @@ public final class ConvexMovementSolver {
         return resolve(entity, movement, level, provider, false);
     }
 
+    /**
+     * Checks the server's packet-validation destination against custom block
+     * colliders while keeping entity collisions on the vanilla player AABB.
+     */
+    public static boolean collidesAtNewPosition(Entity entity, LevelReader level, ColliderProvider provider,
+            Vec3 movement) {
+        List<AABB> aabbs = new ArrayList<>();
+        List<ConvexMeshCollider> meshes = new ArrayList<>();
+        for (Direction.Axis axis : Direction.Axis.values()) {
+            double amount = component(movement, axis);
+            if (amount == 0.0) continue;
+            List<AABB> axisAabbs = provider.aabbsForMovement(entity, axis, amount);
+            if (axisAabbs != null) aabbs.addAll(axisAabbs);
+            List<ConvexMeshCollider> axisMeshes = provider.collidersForMovement(entity, axis, amount);
+            if (axisMeshes != null) {
+                for (ConvexMeshCollider mesh : axisMeshes) {
+                    if (mesh != null && !meshes.contains(mesh)) meshes.add(mesh);
+                }
+            }
+        }
+
+        AABB customBounds = allBounds(aabbs, meshes);
+        if (customBounds != null) {
+            AABB targetBounds = customBounds.move(movement);
+            Iterable<VoxelShape> blockShapes = level.getBlockCollisions(entity,
+                    targetBounds.inflate(CONTACT_EPSILON));
+            for (VoxelShape shape : blockShapes) {
+                for (AABB block : shape.toAabbs()) {
+                    for (AABB collider : aabbs) {
+                        AABB moved = collider.move(movement);
+                        if (moved.intersects(block) && !collider.intersects(block)) return true;
+                    }
+                    for (ConvexMeshCollider mesh : meshes) {
+                        Vec3[] oldVertices = mesh.copyVertices();
+                        Vec3[] newVertices = translate(oldVertices, movement.x, movement.y, movement.z);
+                        List<Vec3> axes = mesh.separatingAxes();
+                        if (intersectsBox(newVertices, axes, block)
+                                && !intersectsBox(oldVertices, axes, block)) return true;
+                    }
+                }
+            }
+        }
+
+        // The original server check also rejects newly entered entity shapes.
+        // Keep that behavior tied to Minecraft's ordinary entity bounding box.
+        AABB oldEntityBounds = entity.getBoundingBox();
+        AABB newEntityBounds = oldEntityBounds.move(movement);
+        if (level instanceof Level levelInstance) {
+            for (VoxelShape shape : levelInstance.getEntityCollisions(entity,
+                    newEntityBounds.inflate(CONTACT_EPSILON))) {
+                for (AABB obstacle : shape.toAabbs()) {
+                    if (newEntityBounds.intersects(obstacle) && !oldEntityBounds.intersects(obstacle)) return true;
+                }
+            }
+        }
+        return level instanceof ServerLevel serverLevel
+                && !serverLevel.getWorldBorder().isWithinBounds(newEntityBounds);
+    }
+
     private static Vec3 resolve(Entity entity, Vec3 movement, Level level, ColliderProvider provider,
             boolean verticalFirst) {
-        List<ConvexMeshCollider> colliders = provider.colliders(entity);
-        if (colliders == null || colliders.isEmpty()) return null;
-
-        AABB bounds = null;
-        for (ConvexMeshCollider collider : colliders) {
-            if (collider == null) continue;
-            AABB colliderBounds = bounds(collider.copyVertices());
-            bounds = bounds == null ? colliderBounds : bounds.minmax(colliderBounds);
-        }
+        AABB bounds = allBounds(provider.aabbColliders(entity), provider.colliders(entity));
         if (bounds == null) return null;
 
-        List<VoxelShape> obstacles = Entity.collectAllColliders(entity, level,
-                bounds.expandTowards(movement).inflate(CONTACT_EPSILON));
+        AABB query = bounds.expandTowards(movement).inflate(CONTACT_EPSILON);
+        List<VoxelShape> blockObstacles = new ArrayList<>();
+        level.getBlockCollisions(entity, query).forEach(blockObstacles::add);
+        AABB entityQuery = entity.getBoundingBox().expandTowards(movement)
+                .expandTowards(0.0, entity.maxUpStep(), 0.0).inflate(CONTACT_EPSILON);
+        List<VoxelShape> entityObstacles = level.getEntityCollisions(entity, entityQuery);
         double movedX = 0.0;
         double movedY = 0.0;
         double movedZ = 0.0;
@@ -52,17 +109,37 @@ public final class ConvexMovementSolver {
             if (requested == 0.0) continue;
             double permitted = requested;
 
-            for (ConvexMeshCollider collider : provider.collidersForMovement(entity, axis, requested)) {
-                if (collider == null) continue;
-                Vec3[] vertices = translate(collider.copyVertices(), movedX, movedY, movedZ);
-                List<Vec3> separatingAxes = separatingAxes(vertices);
-                for (VoxelShape obstacle : obstacles) {
-                    for (AABB box : obstacle.toAabbs()) {
-                        // Contact with the supporting floor must not become a
-                        // horizontal wall when animated leg vertices dip a
-                        // fraction below the entity's feet during their swing.
-                        if (axis != Direction.Axis.Y && box.maxY <= entity.position().y + CONTACT_EPSILON) continue;
-                        permitted = clipAgainstBox(vertices, separatingAxes, box, axis, permitted);
+            // Keep ordinary entity-to-entity movement on Minecraft's original
+            // entity AABB. Flexi shapes replace block collision only.
+            AABB vanillaBounds = entity.getBoundingBox().move(movedX, movedY, movedZ);
+            for (VoxelShape obstacle : entityObstacles) {
+                permitted = obstacle.collide(axis, vanillaBounds, permitted);
+            }
+
+            List<AABB> aabbs = provider.aabbsForMovement(entity, axis, requested);
+            if (aabbs != null) {
+                for (AABB collider : aabbs) {
+                    if (collider == null) continue;
+                    AABB moved = collider.move(movedX, movedY, movedZ);
+                    for (VoxelShape obstacle : blockObstacles) {
+                        permitted = obstacle.collide(axis, moved, permitted);
+                    }
+                }
+            }
+
+            List<ConvexMeshCollider> meshes = provider.collidersForMovement(entity, axis, requested);
+            if (meshes != null) {
+                for (ConvexMeshCollider collider : meshes) {
+                    if (collider == null) continue;
+                    Vec3[] vertices = translate(collider.copyVertices(), movedX, movedY, movedZ);
+                    List<Vec3> separatingAxes = collider.separatingAxes();
+                    for (VoxelShape obstacle : blockObstacles) {
+                        for (AABB box : obstacle.toAabbs()) {
+                            // Contact with the supporting floor must not become a
+                            // horizontal wall when animated vertices dip below the feet.
+                            if (axis != Direction.Axis.Y && box.maxY <= entity.position().y + CONTACT_EPSILON) continue;
+                            permitted = clipAgainstBox(vertices, separatingAxes, box, axis, permitted);
+                        }
                     }
                 }
             }
@@ -91,18 +168,13 @@ public final class ConvexMovementSolver {
         boolean customGrounded = entity.onGround() || hasBlockSupport(entity, provider, 0.08);
         if (!horizontalCollision || stepHeight <= 0.0 || (!customGrounded && !landedThisMove)) return clipped;
 
-        AABB bounds = null;
-        for (ConvexMeshCollider collider : provider.colliders(entity)) {
-            if (collider == null) continue;
-            AABB colliderBounds = bounds(collider.copyVertices());
-            bounds = bounds == null ? colliderBounds : bounds.minmax(colliderBounds);
-        }
+        AABB bounds = allBounds(provider.aabbColliders(entity), provider.colliders(entity));
         if (bounds == null) return clipped;
 
         // Gather the same block/entity obstacles that the custom movement pass
         // can hit, extending upward by the allowed step height.
         Vec3 horizontalAndStep = new Vec3(movement.x, stepHeight, movement.z);
-        List<VoxelShape> obstacles = Entity.collectAllColliders(entity, level,
+        Iterable<VoxelShape> obstacles = level.getBlockCollisions(entity,
                 bounds.expandTowards(horizontalAndStep).inflate(CONTACT_EPSILON));
         double baseY = clipped.y;
         TreeSet<Double> candidateY = new TreeSet<>();
@@ -129,12 +201,17 @@ public final class ConvexMovementSolver {
 
     /** Returns true when a provider collider has a block surface beneath it within the support range. */
     public static boolean hasBlockSupport(Entity entity, ColliderProvider provider, double supportDistance) {
+        AABB supportAabb = provider.supportAabb(entity);
+        if (supportAabb != null) return hasBlockSupport(entity, supportAabb, supportDistance);
         List<ConvexMeshCollider> colliders = provider.collidersForMovement(entity, Direction.Axis.Y, -supportDistance);
         if (colliders == null || colliders.isEmpty()) return false;
         // Providers put their dedicated ground-support collider first for downward movement.
         ConvexMeshCollider support = colliders.get(0);
         if (support == null) return false;
-        AABB bounds = support.bounds();
+        return hasBlockSupport(entity, support.bounds(), supportDistance);
+    }
+
+    private static boolean hasBlockSupport(Entity entity, AABB bounds, double supportDistance) {
         AABB probe = new AABB(bounds.minX, bounds.minY - supportDistance, bounds.minZ,
                 bounds.maxX, bounds.minY + CONTACT_EPSILON, bounds.maxZ);
         for (VoxelShape shape : entity.level().getBlockCollisions(entity, probe)) {
@@ -146,6 +223,24 @@ public final class ConvexMovementSolver {
             }
         }
         return false;
+    }
+
+    private static AABB allBounds(List<AABB> aabbs, List<ConvexMeshCollider> meshes) {
+        AABB bounds = null;
+        if (aabbs != null) {
+            for (AABB collider : aabbs) {
+                if (collider != null) bounds = bounds == null ? collider : bounds.minmax(collider);
+            }
+        }
+        if (meshes != null) {
+            for (ConvexMeshCollider collider : meshes) {
+                if (collider != null) {
+                    AABB colliderBounds = collider.bounds();
+                    bounds = bounds == null ? colliderBounds : bounds.minmax(colliderBounds);
+                }
+            }
+        }
+        return bounds;
     }
 
     private static double clipAgainstBox(Vec3[] vertices, List<Vec3> axes, AABB box,
@@ -192,7 +287,22 @@ public final class ConvexMovementSolver {
         return movement >= 0.0 ? Math.min(movement, clipped) : Math.max(movement, clipped);
     }
 
-    private static List<Vec3> separatingAxes(Vec3[] vertices) {
+    private static boolean intersectsBox(Vec3[] vertices, List<Vec3> axes, AABB box) {
+        for (Vec3 axis : axes) {
+            double meshMin = Double.POSITIVE_INFINITY;
+            double meshMax = Double.NEGATIVE_INFINITY;
+            for (Vec3 vertex : vertices) {
+                double projection = vertex.dot(axis);
+                meshMin = Math.min(meshMin, projection);
+                meshMax = Math.max(meshMax, projection);
+            }
+            if (meshMax <= projectBoxMin(box, axis) + EPSILON
+                    || meshMin >= projectBoxMax(box, axis) - EPSILON) return false;
+        }
+        return true;
+    }
+
+    static List<Vec3> separatingAxes(Vec3[] vertices) {
         List<Vec3> axes = new ArrayList<>();
         addAxis(axes, new Vec3(1.0, 0.0, 0.0));
         addAxis(axes, new Vec3(0.0, 1.0, 0.0));

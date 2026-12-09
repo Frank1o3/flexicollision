@@ -1,6 +1,7 @@
 package com.frank1o3.flexicollision.network;
 
 import com.frank1o3.flexicollision.collision.ColliderSettings;
+import com.frank1o3.flexicollision.collision.DeformableColliderStore;
 import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
 import com.frank1o3.flexicollision.collision.PlayerBodyColliderProvider;
 import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
@@ -17,31 +18,46 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import com.frank1o3.flexicollision.network.DeformableColliderPayload;
+import com.frank1o3.flexicollision.network.PlayerColliderTogglePayload;
+
 public final class FlexiCollisionNetworking {
     private static final Set<IntegrationRequest> INTEGRATION_REQUESTS = ConcurrentHashMap.newKeySet();
     private static volatile boolean manuallyEnabled;
-    private static volatile boolean manuallyDeformable = true;
+    private static volatile boolean manuallyDeformable;
 
     private FlexiCollisionNetworking() { }
 
     public static void registerCommon() {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             manuallyEnabled = false;
-            manuallyDeformable = true;
+            manuallyDeformable = false;
             INTEGRATION_REQUESTS.clear();
-            ColliderSettings.apply(false, 0.5f, true);
+            ColliderSettings.apply(false, 0.5f, false);
             FlexiColliderRegistry.clear();
+            PlayerPartPoseStore.clear();
+            SupplementalColliderStore.clear();
+            DeformableColliderStore.clear();
+            PlayerBodyColliderProvider.clearCachedMeshes();
         });
         PayloadTypeRegistry.clientboundPlay().register(ColliderConfigPayload.TYPE, ColliderConfigPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(
+                PlayerColliderTogglePayload.TYPE, PlayerColliderTogglePayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PlayerPartPosePayload.TYPE, PlayerPartPosePayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PlayerPartPosePayload.TYPE, PlayerPartPosePayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(SupplementalColliderPayload.TYPE, SupplementalColliderPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(SupplementalColliderPayload.TYPE, SupplementalColliderPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(DeformableColliderPayload.TYPE, DeformableColliderPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(DeformableColliderPayload.TYPE, DeformableColliderPayload.CODEC);
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.player;
-            if (ColliderSettings.enabled()) FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
+            if (ColliderSettings.enabled() && FlexiColliderRegistry.isPlayerEnabled(player.getUUID())) {
+                FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
+            }
             sendConfig(player);
+            ServerPlayNetworking.send(player, new PlayerColliderTogglePayload(player.getUUID(),
+                    FlexiColliderRegistry.isPlayerEnabled(player.getUUID())));
             for (ServerPlayer other : PlayerLookup.all(server)) {
                 float[] pose = PlayerPartPoseStore.getSnapshot(other.getUUID());
                 int partMask = PlayerPartPoseStore.partMask(other.getUUID());
@@ -52,12 +68,19 @@ public final class FlexiCollisionNetworking {
                 if (boxes != null && other != player) {
                     ServerPlayNetworking.send(player, new SupplementalColliderPayload(other.getUUID(), boxes));
                 }
+                DeformableColliderStore.MeshPair meshes = DeformableColliderStore.get(other.getUUID());
+                if (meshes != null && other != player) {
+                    ServerPlayNetworking.send(player,
+                            new DeformableColliderPayload(other.getUUID(), meshes.left(), meshes.right()));
+                }
             }
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            FlexiColliderRegistry.unregister(handler.player);
+            FlexiColliderRegistry.clearPlayerState(handler.player.getUUID());
             PlayerPartPoseStore.remove(handler.player.getUUID());
             SupplementalColliderStore.remove(handler.player.getUUID());
+            DeformableColliderStore.remove(handler.player.getUUID());
+            PlayerBodyColliderProvider.removeCachedMeshes(handler.player.getUUID());
             INTEGRATION_REQUESTS.removeIf(request -> request.playerId().equals(handler.player.getUUID()));
             updateEffectiveSettings(server);
         });
@@ -85,6 +108,19 @@ public final class FlexiCollisionNetworking {
                 ServerPlayNetworking.send(observer, relayed);
             }
         });
+
+        ServerPlayNetworking.registerGlobalReceiver(DeformableColliderPayload.TYPE, (payload, context) -> {
+            ServerPlayer sender = context.player();
+            if (!sender.getUUID().equals(payload.playerId())) return;
+            float[] left = payload.left();
+            float[] right = payload.right();
+            if (!DeformableColliderStore.valid(left) || !DeformableColliderStore.valid(right)) return;
+            DeformableColliderStore.update(sender.getUUID(), left, right);
+            DeformableColliderPayload relayed = new DeformableColliderPayload(sender.getUUID(), left, right);
+            for (ServerPlayer observer : PlayerLookup.tracking(sender)) {
+                ServerPlayNetworking.send(observer, relayed);
+            }
+        });
     }
 
     public static void setEnabled(MinecraftServer server, boolean enabled) {
@@ -102,12 +138,25 @@ public final class FlexiCollisionNetworking {
         updateEffectiveSettings(server);
     }
 
-    /** Keeps Flexi enabled and deformable while a player integration needs articulated colliders. */
+    public static void setPlayerCollisionEnabled(MinecraftServer server, UUID playerId, boolean enabled) {
+        if (server == null || playerId == null) return;
+        FlexiColliderRegistry.setPlayerEnabled(playerId, enabled);
+        ServerPlayer player = server.getPlayerList().getPlayer(playerId);
+        if (player == null) return;
+        if (ColliderSettings.enabled() && enabled) {
+            FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
+        } else {
+            FlexiColliderRegistry.unregister(player);
+        }
+        ServerPlayNetworking.send(player, new PlayerColliderTogglePayload(playerId, enabled));
+    }
+
+    /** Keeps Flexi enabled while a player integration supplies custom colliders. */
     public static void setPlayerIntegrationEnabled(MinecraftServer server, UUID playerId, boolean enabled) {
         setPlayerIntegrationEnabled(server, "legacy", playerId, enabled);
     }
 
-    /** Keeps Flexi enabled for a player until this named integration releases its request. */
+    /** Keeps Flexi enabled while a named integration is active; this does not change deformable mode. */
     public static void setPlayerIntegrationEnabled(MinecraftServer server, String integrationId,
             UUID playerId, boolean enabled) {
         if (integrationId == null || integrationId.isBlank() || integrationId.length() > 64 || playerId == null) return;
@@ -122,14 +171,16 @@ public final class FlexiCollisionNetworking {
     }
 
     private static boolean effectiveDeformable() {
-        return manuallyDeformable || !INTEGRATION_REQUESTS.isEmpty();
+        return manuallyDeformable;
     }
 
     private static void updateEffectiveSettings(MinecraftServer server) {
         boolean enabled = effectiveEnabled();
         ColliderSettings.apply(enabled, ColliderSettings.rootScale(), effectiveDeformable());
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (enabled) FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
+            if (enabled && FlexiColliderRegistry.isPlayerEnabled(player.getUUID())) {
+                FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
+            }
             else FlexiColliderRegistry.unregister(player);
             sendConfig(player);
         }
