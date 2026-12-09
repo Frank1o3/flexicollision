@@ -5,7 +5,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.ArrayList;
@@ -21,6 +20,11 @@ public final class ConvexMovementSolver {
 
     /** Returns {@code null} when the provider supplies no shapes and vanilla collision should run. */
     public static Vec3 resolve(Entity entity, Vec3 movement, Level level, ColliderProvider provider) {
+        return resolve(entity, movement, level, provider, false);
+    }
+
+    private static Vec3 resolve(Entity entity, Vec3 movement, Level level, ColliderProvider provider,
+            boolean verticalFirst) {
         List<ConvexMeshCollider> colliders = provider.colliders(entity);
         if (colliders == null || colliders.isEmpty()) return null;
 
@@ -38,7 +42,12 @@ public final class ConvexMovementSolver {
         double movedY = 0.0;
         double movedZ = 0.0;
 
+        List<Direction.Axis> axes = new ArrayList<>(3);
+        if (verticalFirst) axes.add(Direction.Axis.Y);
         for (Direction.Axis axis : Direction.axisStepOrder(movement)) {
+            if (!verticalFirst || axis != Direction.Axis.Y) axes.add(axis);
+        }
+        for (Direction.Axis axis : axes) {
             double requested = component(movement, axis);
             if (requested == 0.0) continue;
             double permitted = requested;
@@ -107,25 +116,14 @@ public final class ConvexMovementSolver {
 
         double clippedHorizontalDistance = clipped.horizontalDistanceSqr();
         for (double height : candidateY) {
-            Vec3 stepped = resolve(entity, new Vec3(movement.x, height, movement.z), level, provider);
+            // A step candidate must rise before advancing sideways, even when
+            // the requested horizontal displacement is larger than the step.
+            Vec3 stepped = resolve(entity, new Vec3(movement.x, height, movement.z), level, provider, true);
             if (stepped != null && stepped.horizontalDistanceSqr() > clippedHorizontalDistance + EPSILON) {
                 return stepped;
             }
         }
         return clipped;
-    }
-
-    /** Resolves the vanilla AABB step-up candidate when no Flexi provider is registered. */
-    public static Vec3 resolveAabb(Vec3 movement, AABB bounds, List<VoxelShape> obstacles) {
-        if (obstacles.isEmpty()) return movement;
-        Vec3 moved = Vec3.ZERO;
-        for (Direction.Axis axis : Direction.axisStepOrder(movement)) {
-            double requested = component(movement, axis);
-            if (requested == 0.0) continue;
-            double permitted = Shapes.collide(axis, bounds.move(moved), obstacles, requested);
-            moved = moved.with(axis, permitted);
-        }
-        return moved;
     }
 
     /** Returns true when a provider collider has a block surface beneath it within the support range. */
