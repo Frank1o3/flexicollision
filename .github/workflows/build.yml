@@ -253,7 +253,7 @@ jobs:
         with:
           token: ${{ secrets.MODRINTH_TOKEN }}
           project: 7xAiREaW
-          channel: beta
+          channel: alpha
           version: ${{ needs.build.outputs.version }}
           name: FlexiCollision ${{ needs.build.outputs.version }}
           changelog: ${{ steps.changelog.outputs.changelog }}
