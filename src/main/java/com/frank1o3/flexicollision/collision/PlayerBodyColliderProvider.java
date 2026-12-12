@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.Map;
+import java.util.Arrays;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Uses native AABBs for the articulated body and convex meshes for soft-body attachments. */
@@ -27,6 +29,7 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
     // Key by Entity identity, not UUID: an integrated server and its client use
     // distinct Entity instances for the same player and must not share world-space vertices.
     private static final Map<Entity, CachedBreastMeshes> BREAST_MESH_CACHE = new ConcurrentHashMap<>();
+    private static final Map<Entity, CachedBodyAabbs> BODY_AABB_CACHE = new ConcurrentHashMap<>();
 
     private PlayerBodyColliderProvider() { }
 
@@ -78,6 +81,15 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
     private static List<AABB> bodyAabbs(Entity entity) {
         UUID uuid = entity.getUUID();
         float[] supplied = SupplementalColliderStore.get(uuid);
+        Vec3 origin = entity.position();
+        double yaw = yaw(entity);
+        int sourceHash = bodySourceHash(uuid, supplied);
+        CachedBodyAabbs cached = BODY_AABB_CACHE.get(entity);
+        if (cached != null && cached.matches(origin.x, origin.y, origin.z, yaw, sourceHash,
+                ColliderSettings.deformable())) {
+            return cached.aabbs();
+        }
+
         List<AABB> result = new ArrayList<>(PlayerPartPoseStore.PART_COUNT);
         if (supplied != null && supplied.length >= SupplementalColliderStore.BODY_BOX_COUNT
                 * SupplementalColliderStore.COMPONENTS_PER_BOX) {
@@ -85,14 +97,32 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
                 int offset = (part + 1) * SupplementalColliderStore.COMPONENTS_PER_BOX;
                 result.add(localBox(entity, supplied, offset));
             }
-            return List.copyOf(result);
+            List<AABB> immutable = List.copyOf(result);
+            BODY_AABB_CACHE.put(entity, new CachedBodyAabbs(origin.x, origin.y, origin.z, yaw,
+                    sourceHash, ColliderSettings.deformable(), immutable));
+            return immutable;
         }
 
         for (int part = 0; part < PlayerPartPoseStore.PART_COUNT; part++) {
             float[] localBounds = ColliderSettings.deformable() ? capturedPartBounds(uuid, part) : null;
             result.add(localBox(entity, localBounds == null ? DEFAULT_PARTS[part] : localBounds, 0));
         }
-        return List.copyOf(result);
+        List<AABB> immutable = List.copyOf(result);
+        BODY_AABB_CACHE.put(entity, new CachedBodyAabbs(origin.x, origin.y, origin.z, yaw,
+                sourceHash, ColliderSettings.deformable(), immutable));
+        return immutable;
+    }
+
+    private static int bodySourceHash(UUID uuid, float[] supplied) {
+        int hash = supplied == null ? 0 : Arrays.hashCode(supplied);
+        if (ColliderSettings.deformable()) {
+            hash = 31 * hash + PlayerPartPoseStore.partMask(uuid);
+            for (int part = 0; part < PlayerPartPoseStore.PART_COUNT; part++) {
+                float[] vertices = PlayerPartPoseStore.getPart(uuid, part);
+                hash = 31 * hash + (vertices == null ? 0 : Arrays.hashCode(vertices));
+            }
+        }
+        return hash;
     }
 
     private static float[] capturedPartBounds(UUID uuid, int part) {
@@ -147,14 +177,42 @@ public final class PlayerBodyColliderProvider implements ColliderProvider {
     }
 
     public static void removeCachedMeshes(UUID playerId) {
-        if (playerId != null) BREAST_MESH_CACHE.keySet().removeIf(entity -> playerId.equals(entity.getUUID()));
+        if (playerId != null) {
+            BREAST_MESH_CACHE.keySet().removeIf(entity -> playerId.equals(entity.getUUID()));
+            BODY_AABB_CACHE.keySet().removeIf(entity -> playerId.equals(entity.getUUID()));
+        }
     }
 
-    public static void clearCachedMeshes() { BREAST_MESH_CACHE.clear(); }
+    public static void pruneCachedMeshes(Set<UUID> activePlayerIds) {
+        if (activePlayerIds == null) {
+            clearCachedMeshes();
+            return;
+        }
+        BREAST_MESH_CACHE.keySet().removeIf(entity -> !activePlayerIds.contains(entity.getUUID()));
+        BODY_AABB_CACHE.keySet().removeIf(entity -> !activePlayerIds.contains(entity.getUUID()));
+    }
+
+    public static void clearCachedMeshes() {
+        BREAST_MESH_CACHE.clear();
+        BODY_AABB_CACHE.clear();
+    }
 
     private static final class CachedBreastMeshes {
         private ConvexMeshCollider left;
         private ConvexMeshCollider right;
+    }
+
+    private record CachedBodyAabbs(double x, double y, double z, double yaw,
+                                   int sourceHash, boolean deformable, List<AABB> aabbs) {
+        boolean matches(double currentX, double currentY, double currentZ, double currentYaw,
+                        int currentSourceHash, boolean currentDeformable) {
+            return Double.compare(x, currentX) == 0
+                    && Double.compare(y, currentY) == 0
+                    && Double.compare(z, currentZ) == 0
+                    && Double.compare(yaw, currentYaw) == 0
+                    && sourceHash == currentSourceHash
+                    && deformable == currentDeformable;
+        }
     }
 
     private static AABB rootSupport(Entity entity) {

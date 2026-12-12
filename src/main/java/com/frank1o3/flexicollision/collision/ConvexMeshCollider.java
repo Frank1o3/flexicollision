@@ -14,6 +14,7 @@ import java.util.Optional;
 public final class ConvexMeshCollider {
     private volatile Vec3[] vertices;
     private volatile List<Vec3> separatingAxes;
+    private volatile AABB bounds;
 
     public ConvexMeshCollider(List<Vec3> vertices) {
         if (vertices == null || vertices.size() < 4) {
@@ -28,6 +29,7 @@ public final class ConvexMeshCollider {
         Vec3[] previous = this.vertices;
         if (previous == null || !sameShape(previous, next)) this.separatingAxes = null;
         this.vertices = next;
+        this.bounds = null;
     }
 
     private static boolean sameShape(Vec3[] first, Vec3[] second) {
@@ -73,6 +75,8 @@ public final class ConvexMeshCollider {
     }
 
     public AABB bounds() {
+        AABB cached = bounds;
+        if (cached != null) return cached;
         Vec3[] points = vertices;
         double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
         double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
@@ -80,7 +84,14 @@ public final class ConvexMeshCollider {
             minX = Math.min(minX, vertex.x); minY = Math.min(minY, vertex.y); minZ = Math.min(minZ, vertex.z);
             maxX = Math.max(maxX, vertex.x); maxY = Math.max(maxY, vertex.y); maxZ = Math.max(maxZ, vertex.z);
         }
-        return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+        synchronized (this) {
+            cached = bounds;
+            if (cached == null) {
+                cached = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+                bounds = cached;
+            }
+        }
+        return cached;
     }
 
     /** Returns the first intersection of a segment with this convex hull. */

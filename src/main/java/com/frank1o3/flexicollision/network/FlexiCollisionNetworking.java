@@ -11,11 +11,14 @@ import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Set;
 import java.util.UUID;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.frank1o3.flexicollision.network.DeformableColliderPayload;
@@ -23,16 +26,35 @@ import com.frank1o3.flexicollision.network.PlayerColliderTogglePayload;
 
 public final class FlexiCollisionNetworking {
     private static final Set<IntegrationRequest> INTEGRATION_REQUESTS = ConcurrentHashMap.newKeySet();
+    private static final ConcurrentHashMap<UUID, PacketStamp> LAST_POSE_PACKETS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, PacketStamp> LAST_BOX_PACKETS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, PacketStamp> LAST_MESH_PACKETS = new ConcurrentHashMap<>();
+    private static final int PACKET_THROTTLE_TICKS = 2;
+    private static int cachePruneTicks;
     private static volatile boolean manuallyEnabled;
     private static volatile boolean manuallyDeformable;
 
     private FlexiCollisionNetworking() { }
 
     public static void registerCommon() {
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            cachePruneTicks++;
+            if (cachePruneTicks < 20) return;
+            cachePruneTicks = 0;
+            HashSet<UUID> activeIds = new HashSet<>();
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                activeIds.add(player.getUUID());
+            }
+            PlayerBodyColliderProvider.pruneCachedMeshes(activeIds);
+        });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             manuallyEnabled = false;
             manuallyDeformable = false;
+            cachePruneTicks = 0;
             INTEGRATION_REQUESTS.clear();
+            LAST_POSE_PACKETS.clear();
+            LAST_BOX_PACKETS.clear();
+            LAST_MESH_PACKETS.clear();
             ColliderSettings.apply(false, 0.5f, false);
             FlexiColliderRegistry.clear();
             PlayerPartPoseStore.clear();
@@ -82,6 +104,9 @@ public final class FlexiCollisionNetworking {
             DeformableColliderStore.remove(handler.player.getUUID());
             PlayerBodyColliderProvider.removeCachedMeshes(handler.player.getUUID());
             INTEGRATION_REQUESTS.removeIf(request -> request.playerId().equals(handler.player.getUUID()));
+            LAST_POSE_PACKETS.remove(handler.player.getUUID());
+            LAST_BOX_PACKETS.remove(handler.player.getUUID());
+            LAST_MESH_PACKETS.remove(handler.player.getUUID());
             updateEffectiveSettings(server);
         });
 
@@ -90,6 +115,8 @@ public final class FlexiCollisionNetworking {
             if (!sender.getUUID().equals(payload.playerId())) return;
             float[] pose = payload.values();
             if (!PlayerPartPoseStore.validPartial(pose, payload.partMask())) return;
+            if (!acceptPacket(LAST_POSE_PACKETS, sender.getUUID(), sender.level().getGameTime(),
+                    payload.partMask(), pose)) return;
             PlayerPartPoseStore.updatePartial(sender.getUUID(), pose, payload.partMask());
             PlayerPartPosePayload relayed = new PlayerPartPosePayload(sender.getUUID(), payload.partMask(), pose);
             for (ServerPlayer observer : PlayerLookup.tracking(sender)) {
@@ -102,6 +129,7 @@ public final class FlexiCollisionNetworking {
             if (!sender.getUUID().equals(payload.playerId())) return;
             float[] boxes = payload.boxes();
             if (!SupplementalColliderStore.valid(boxes)) return;
+            if (!acceptPacket(LAST_BOX_PACKETS, sender.getUUID(), sender.level().getGameTime(), 0, boxes)) return;
             SupplementalColliderStore.update(sender.getUUID(), boxes);
             SupplementalColliderPayload relayed = new SupplementalColliderPayload(sender.getUUID(), boxes);
             for (ServerPlayer observer : PlayerLookup.tracking(sender)) {
@@ -115,6 +143,11 @@ public final class FlexiCollisionNetworking {
             float[] left = payload.left();
             float[] right = payload.right();
             if (!DeformableColliderStore.valid(left) || !DeformableColliderStore.valid(right)) return;
+            float[] combined = new float[left.length + right.length + 1];
+            combined[0] = left.length;
+            System.arraycopy(left, 0, combined, 1, left.length);
+            System.arraycopy(right, 0, combined, left.length + 1, right.length);
+            if (!acceptPacket(LAST_MESH_PACKETS, sender.getUUID(), sender.level().getGameTime(), 0, combined)) return;
             DeformableColliderStore.update(sender.getUUID(), left, right);
             DeformableColliderPayload relayed = new DeformableColliderPayload(sender.getUUID(), left, right);
             for (ServerPlayer observer : PlayerLookup.tracking(sender)) {
@@ -191,9 +224,24 @@ public final class FlexiCollisionNetworking {
     }
 
     private static void sendConfig(ServerPlayer player) {
-        ServerPlayNetworking.send(player, new ColliderConfigPayload(ColliderSettings.enabled(),
+        ServerPlayNetworking.send(player, new ColliderConfigPayload(ColliderConfigPayload.PROTOCOL_VERSION,
+                ColliderSettings.enabled(),
                 ColliderSettings.rootScale(), ColliderSettings.deformable()));
     }
 
+    private static boolean acceptPacket(ConcurrentHashMap<UUID, PacketStamp> stamps, UUID playerId,
+            long gameTick, int mask, float[] values) {
+        int hash = 31 * mask + Arrays.hashCode(values);
+        PacketStamp previous = stamps.get(playerId);
+        if (previous != null
+                && previous.hash() == hash
+                && gameTick - previous.gameTick() < PACKET_THROTTLE_TICKS) {
+            return false;
+        }
+        stamps.put(playerId, new PacketStamp(gameTick, hash));
+        return true;
+    }
+
     private record IntegrationRequest(String integrationId, UUID playerId) { }
+    private record PacketStamp(long gameTick, int hash) { }
 }

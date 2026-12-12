@@ -60,6 +60,8 @@ public final class ConvexMovementSolver {
                     for (ConvexMeshCollider mesh : meshes) {
                         Vec3[] oldVertices = mesh.copyVertices();
                         Vec3[] newVertices = translate(oldVertices, movement.x, movement.y, movement.z);
+                        AABB movedBounds = mesh.bounds().move(movement);
+                        if (!movedBounds.intersects(block)) continue;
                         List<Vec3> axes = mesh.separatingAxes();
                         if (intersectsBox(newVertices, axes, block)
                                 && !intersectsBox(oldVertices, axes, block)) return true;
@@ -138,6 +140,7 @@ public final class ConvexMovementSolver {
                             // Contact with the supporting floor must not become a
                             // horizontal wall when animated vertices dip below the feet.
                             if (axis != Direction.Axis.Y && box.maxY <= entity.position().y + CONTACT_EPSILON) continue;
+                            if (!collider.bounds().move(movedX, movedY, movedZ).intersects(box)) continue;
                             permitted = clipAgainstBox(vertices, separatingAxes, box, axis, permitted);
                         }
                     }

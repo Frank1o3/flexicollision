@@ -28,14 +28,31 @@ public record PlayerPartPosePayload(UUID playerId, int partMask, float[] values)
     private static void encode(RegistryFriendlyByteBuf buffer, PlayerPartPosePayload packet) {
         UUIDUtil.STREAM_CODEC.encode(buffer, packet.playerId);
         buffer.writeVarInt(packet.partMask);
-        for (float value : packet.values) buffer.writeFloat(value);
+        int mask = packet.partMask;
+        for (int part = 0; part < PlayerPartPoseStore.PART_COUNT; part++) {
+            if ((mask & (1 << part)) == 0) continue;
+            int offset = part * PlayerPartPoseStore.PART_VALUES;
+            for (int i = 0; i < PlayerPartPoseStore.PART_VALUES; i++) {
+                buffer.writeFloat(packet.values[offset + i]);
+            }
+        }
     }
 
     private static PlayerPartPosePayload decode(RegistryFriendlyByteBuf buffer) {
         UUID playerId = UUIDUtil.STREAM_CODEC.decode(buffer);
         int partMask = buffer.readVarInt();
         float[] values = new float[PlayerPartPoseStore.VALUES];
-        for (int i = 0; i < values.length; i++) values[i] = buffer.readFloat();
+        if (partMask == 0
+                || (partMask & ~((1 << PlayerPartPoseStore.PART_COUNT) - 1)) != 0) {
+            throw new IllegalArgumentException("Invalid player-part pose mask");
+        }
+        for (int part = 0; part < PlayerPartPoseStore.PART_COUNT; part++) {
+            if ((partMask & (1 << part)) == 0) continue;
+            int offset = part * PlayerPartPoseStore.PART_VALUES;
+            for (int i = 0; i < PlayerPartPoseStore.PART_VALUES; i++) {
+                values[offset + i] = buffer.readFloat();
+            }
+        }
         return new PlayerPartPosePayload(playerId, partMask, values);
     }
 }

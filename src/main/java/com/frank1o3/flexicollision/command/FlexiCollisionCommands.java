@@ -7,7 +7,6 @@ import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
 import com.frank1o3.flexicollision.collision.SupplementalColliderStore;
 import com.frank1o3.flexicollision.network.FlexiCollisionNetworking;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.FloatArgumentType;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -78,13 +77,23 @@ public final class FlexiCollisionCommands {
                             return 1;
                         })))
                 .then(Commands.literal("root-scale")
-                        .then(Commands.argument("scale", FloatArgumentType.floatArg(0.05f, 1.0f))
-                                .executes(context -> {
-                                    float scale = FloatArgumentType.getFloat(context, "scale");
-                                    FlexiCollisionNetworking.setRootScale(context.getSource().getServer(), scale);
-                                    context.getSource().sendSuccess(() -> Component.literal(
-                                            "FlexiCollision foot support scale set to " + scale + "."), true);
-                                    return 1;
-                                }))));
+                        .then(Commands.literal("reset").executes(context -> {
+                            FlexiCollisionNetworking.setRootScale(context.getSource().getServer(), 0.5f);
+                            context.getSource().sendSuccess(() -> Component.literal(
+                                    "FlexiCollision foot support scale reset to 0.5."), true);
+                            return 1;
+                        }))
+                        .then(Commands.literal("half").executes(context -> {
+                            FlexiCollisionNetworking.setRootScale(context.getSource().getServer(), 0.5f);
+                            context.getSource().sendSuccess(() -> Component.literal(
+                                    "FlexiCollision foot support scale set to 0.5."), true);
+                            return 1;
+                        }))
+                        .then(Commands.literal("full").executes(context -> {
+                            FlexiCollisionNetworking.setRootScale(context.getSource().getServer(), 1.0f);
+                            context.getSource().sendSuccess(() -> Component.literal(
+                                    "FlexiCollision foot support scale set to 1.0."), true);
+                            return 1;
+                        }))));
     }
 }

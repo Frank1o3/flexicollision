@@ -17,7 +17,16 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 
+import java.util.Arrays;
+
 public final class FlexiCollisionClient implements ClientModInitializer {
+	private float[] lastSentPose;
+	private int lastSentPoseMask;
+	private float[] lastSentBoxes;
+	private float[] lastSentLeftMesh;
+	private float[] lastSentRightMesh;
+	private int packetThrottleTicks;
+
 	@Override
 	public void onInitializeClient() {
 		ClientPlayNetworking.registerGlobalReceiver(PlayerColliderTogglePayload.TYPE, (payload, context) ->
@@ -36,6 +45,11 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(ColliderConfigPayload.TYPE, (payload, context) ->
 				context.client().execute(() -> {
 					Minecraft client = context.client();
+					if (payload.protocolVersion() != ColliderConfigPayload.PROTOCOL_VERSION) {
+						ColliderSettings.apply(false, 0.5f, false);
+						FlexiColliderRegistry.clear();
+						return;
+					}
 					ColliderSettings.apply(payload.enabled(), payload.rootScale(), payload.deformable());
 					if (client.level == null) return;
 					for (var player : client.level.players()) {
@@ -62,18 +76,37 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 					FlexiColliderRegistry.unregister(player);
 				}
 			}
+			packetThrottleTicks++;
+			if (packetThrottleTicks < 2) return;
+			packetThrottleTicks = 0;
 			if (client.player == null || !ClientPlayNetworking.canSend(PlayerPartPosePayload.TYPE)) return;
 			float[] pose = PlayerPartPoseStore.getSnapshot(client.player.getUUID());
-			if (pose != null) ClientPlayNetworking.send(new PlayerPartPosePayload(
-					client.player.getUUID(), PlayerPartPoseStore.partMask(client.player.getUUID()), pose));
+			int poseMask = PlayerPartPoseStore.partMask(client.player.getUUID());
+			if (pose != null && (poseMask != lastSentPoseMask || !Arrays.equals(pose, lastSentPose))) {
+				ClientPlayNetworking.send(new PlayerPartPosePayload(
+						client.player.getUUID(), poseMask, pose));
+				lastSentPose = pose.clone();
+				lastSentPoseMask = poseMask;
+			}
 			if (ClientPlayNetworking.canSend(SupplementalColliderPayload.TYPE)) {
 				float[] boxes = SupplementalColliderStore.get(client.player.getUUID());
-				if (boxes != null) ClientPlayNetworking.send(new SupplementalColliderPayload(client.player.getUUID(), boxes));
+				if (boxes != null && !Arrays.equals(boxes, lastSentBoxes)) {
+					ClientPlayNetworking.send(new SupplementalColliderPayload(client.player.getUUID(), boxes));
+					lastSentBoxes = boxes.clone();
+				}
 			}
 			if (ClientPlayNetworking.canSend(DeformableColliderPayload.TYPE)) {
 				DeformableColliderStore.MeshPair meshes = DeformableColliderStore.get(client.player.getUUID());
-				if (meshes != null) ClientPlayNetworking.send(new DeformableColliderPayload(
-						client.player.getUUID(), meshes.left(), meshes.right()));
+				if (meshes != null) {
+					float[] left = meshes.left();
+					float[] right = meshes.right();
+					if (!Arrays.equals(left, lastSentLeftMesh) || !Arrays.equals(right, lastSentRightMesh)) {
+						ClientPlayNetworking.send(new DeformableColliderPayload(
+								client.player.getUUID(), left, right));
+						lastSentLeftMesh = left.clone();
+						lastSentRightMesh = right.clone();
+					}
+				}
 			}
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
@@ -83,6 +116,12 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 			DeformableColliderStore.clear();
 			PlayerBodyColliderProvider.clearCachedMeshes();
 			ColliderSettings.apply(false, 0.5f, false);
+			lastSentPose = null;
+			lastSentPoseMask = 0;
+			lastSentBoxes = null;
+			lastSentLeftMesh = null;
+			lastSentRightMesh = null;
+			packetThrottleTicks = 0;
 		});
 	}
 }
