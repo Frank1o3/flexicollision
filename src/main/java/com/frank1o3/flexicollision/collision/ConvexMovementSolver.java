@@ -404,16 +404,6 @@ public final class ConvexMovementSolver {
         return vertices;
     }
 
-    private static AABB bounds(Vec3[] vertices) {
-        double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
-        double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
-        for (Vec3 vertex : vertices) {
-            minX = Math.min(minX, vertex.x); minY = Math.min(minY, vertex.y); minZ = Math.min(minZ, vertex.z);
-            maxX = Math.max(maxX, vertex.x); maxY = Math.max(maxY, vertex.y); maxZ = Math.max(maxZ, vertex.z);
-        }
-        return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
-    }
-
     private static double component(Vec3 vector, Direction.Axis movementAxis) {
         return switch (movementAxis) {
             case X -> vector.x;

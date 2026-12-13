@@ -21,9 +21,6 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.frank1o3.flexicollision.network.DeformableColliderPayload;
-import com.frank1o3.flexicollision.network.PlayerColliderTogglePayload;
-
 public final class FlexiCollisionNetworking {
     private static final Set<IntegrationRequest> INTEGRATION_REQUESTS = ConcurrentHashMap.newKeySet();
     private static final ConcurrentHashMap<UUID, PacketStamp> LAST_POSE_PACKETS = new ConcurrentHashMap<>();
