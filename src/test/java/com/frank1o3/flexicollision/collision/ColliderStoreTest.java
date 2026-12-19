@@ -13,6 +13,7 @@ class ColliderStoreTest {
         DeformableColliderStore.clear();
         SupplementalColliderStore.clear();
         PlayerPartPoseStore.clear();
+        SegmentedColliderStore.clear();
     }
 
     @Test
@@ -97,5 +98,32 @@ class ColliderStoreTest {
         assertFalse(PlayerPartPoseStore.validPartial(null, 1));
         assertNull(PlayerPartPoseStore.getPart(playerId, -1));
         assertNull(PlayerPartPoseStore.getPart(playerId, PlayerPartPoseStore.PART_COUNT));
+    }
+
+    @Test
+    void segmentedPlayerStoresEightLimbVolumes() {
+        UUID playerId = UUID.randomUUID();
+        float[] vertices = { -0.1f, 0.0f, -0.1f, 0.1f, 0.0f, -0.1f,
+                0.1f, 0.8f, 0.1f, -0.1f, 0.8f, 0.1f };
+        for (SegmentedColliderStore.LimbSegment segment :
+                SegmentedColliderStore.LimbSegment.values()) {
+            SegmentedColliderStore.update(playerId, segment, vertices);
+        }
+        assertEquals(8, SegmentedColliderStore.count(playerId));
+        SegmentedColliderStore.remove(playerId);
+        assertEquals(0, SegmentedColliderStore.count(playerId));
+    }
+
+    @Test
+    void segmentContactStoreCanReachFootIK() {
+        UUID playerId = UUID.randomUUID();
+        SegmentColliderContacts.record(playerId, "LEFT_LOWER_LEG",
+                net.minecraft.world.phys.Vec3.ZERO,
+                new net.minecraft.world.phys.Vec3(0, 1, 0), 0.05);
+        SegmentColliderContacts.Contact contact =
+                SegmentColliderContacts.get(playerId, "LEFT_LOWER_LEG");
+        assertNotNull(contact);
+        assertEquals("LEFT_LOWER_LEG", contact.segment());
+        assertEquals(0.05, contact.distance());
     }
 }

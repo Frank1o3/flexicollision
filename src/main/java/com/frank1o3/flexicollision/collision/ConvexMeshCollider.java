@@ -15,6 +15,7 @@ public final class ConvexMeshCollider {
     private volatile Vec3[] vertices;
     private volatile List<Vec3> separatingAxes;
     private volatile AABB bounds;
+    private volatile String owner;
 
     public ConvexMeshCollider(List<Vec3> vertices) {
         if (vertices == null || vertices.size() < 4) {
@@ -92,6 +93,14 @@ public final class ConvexMeshCollider {
             }
         }
         return cached;
+    }
+
+    public void setOwner(String owner) {
+        this.owner = owner;
+    }
+
+    public String owner() {
+        return owner;
     }
 
     /** Returns the first intersection of a segment with this convex hull. */

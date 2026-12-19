@@ -1,12 +1,12 @@
 # FlexiCollision
 
-FlexiCollision is a Fabric mod and developer API for collision geometry that follows animated and deforming player models. It provides per-part convex movement colliders and a downward-only root support collider. It keeps Minecraft's built-in player dimensions unchanged and replaces the movement collision result for entities with a registered custom collider provider.
+FlexiCollision 0.1.8 is a Fabric mod and developer API for Minecraft 26.4.1 collision geometry that follows animated and deforming player models. It provides per-part convex movement colliders and a downward-only root support collider. It keeps Minecraft's built-in player dimensions unchanged and replaces the movement collision result for entities with a registered custom collider provider.
 
 ## Development setup
 
 The project targets the Minecraft, Fabric Loader, Fabric API, and Java versions declared in [`gradle.properties`](gradle.properties). That file is the single source for build version and dependency values; `fabric.mod.json` is expanded from those properties during resource processing. FlexiCollision owns its collision APIs and has no FranklyLib dependency.
 
-The release workflow creates a GitHub release when manually dispatched with `release` enabled. Its Modrinth job stays skipped until the repository has a `MODRINTH_PROJECT_ID` variable; publishing also requires the `MODRINTH_TOKEN` secret.
+The release workflow creates a GitHub release when manually dispatched with `release` enabled.
 
 Build with:
 

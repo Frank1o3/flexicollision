@@ -6,6 +6,10 @@ import com.frank1o3.flexicollision.collision.DeformableColliderStore;
 import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
 import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
 import com.frank1o3.flexicollision.collision.SupplementalColliderStore;
+import com.frank1o3.flexicollision.collision.SegmentedColliderStore;
+import com.frank1o3.flexicollision.collision.SegmentColliderContacts;
+import com.frank1o3.flexicollision.collision.PlayerBodyColliderProvider;
+import java.util.List;
 import com.frank1o3.flexicollision.network.FlexiCollisionNetworking;
 import net.minecraft.server.MinecraftServer;
 
@@ -105,4 +109,31 @@ public final class FlexiCollisionApi {
     public static void updateDeformableColliders(UUID playerId, float[] leftVertices, float[] rightVertices) {
         DeformableColliderStore.update(playerId, leftVertices, rightVertices);
     }
+
+	/** Registers one of the eight default articulated limb deformables by segment ownership. */
+	public static void updateSegmentedCollider(UUID playerId, SegmentedColliderStore.LimbSegment segment,
+			float[] vertices) {
+		SegmentedColliderStore.update(playerId, segment, vertices);
+	}
+
+	/** Clears all articulated limb ownership for a player. */
+	public static void clearSegmentedColliders(UUID playerId) {
+		SegmentedColliderStore.remove(playerId);
+	}
+
+	/** Registers the player provider for segmented Frankly Animations colliders without enabling global deformable mode. */
+	public static void registerSegmentedPlayer(net.minecraft.server.MinecraftServer server,
+		    net.minecraft.server.level.ServerPlayer player) {
+		if (server == null || player == null) return;
+		FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
+	}
+
+	/** Removes only this player's provider registration. */
+	public static void unregisterSegmentedPlayer(net.minecraft.world.entity.Entity player) {
+		FlexiColliderRegistry.unregister(player);
+	}
+
+	public static List<SegmentColliderContacts.Contact> segmentContacts(UUID playerId) {
+		return SegmentColliderContacts.get(playerId);
+	}
 }

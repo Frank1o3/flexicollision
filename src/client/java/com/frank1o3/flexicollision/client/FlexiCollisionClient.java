@@ -6,11 +6,14 @@ import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
 import com.frank1o3.flexicollision.collision.PlayerBodyColliderProvider;
 import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
 import com.frank1o3.flexicollision.collision.SupplementalColliderStore;
+import com.frank1o3.flexicollision.collision.SegmentedColliderStore;
+import com.frank1o3.flexicollision.collision.SegmentColliderContacts;
 import com.frank1o3.flexicollision.network.ColliderConfigPayload;
 import com.frank1o3.flexicollision.network.DeformableColliderPayload;
 import com.frank1o3.flexicollision.network.PlayerColliderTogglePayload;
 import com.frank1o3.flexicollision.network.PlayerPartPosePayload;
 import com.frank1o3.flexicollision.network.SupplementalColliderPayload;
+import com.frank1o3.flexicollision.network.SegmentedColliderPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -25,6 +28,7 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 	private float[] lastSentBoxes;
 	private float[] lastSentLeftMesh;
 	private float[] lastSentRightMesh;
+	private java.util.Map<SegmentedColliderStore.LimbSegment, float[]> lastSentSegments;
 	private int packetThrottleTicks;
 
 	@Override
@@ -53,7 +57,10 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 					ColliderSettings.apply(payload.enabled(), payload.rootScale(), payload.deformable());
 					if (client.level == null) return;
 					for (var player : client.level.players()) {
-						if (payload.enabled() && FlexiColliderRegistry.isPlayerEnabled(player.getUUID())) {
+						if (FlexiColliderRegistry.isPlayerEnabled(player.getUUID())
+								&& (!SegmentedColliderStore.get(player.getUUID()).isEmpty()
+									|| DeformableColliderStore.get(player.getUUID()) != null
+									|| payload.enabled())) {
 							FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
 						}
 						else FlexiColliderRegistry.unregister(player);
@@ -67,10 +74,19 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(DeformableColliderPayload.TYPE, (payload, context) ->
 				context.client().execute(() -> DeformableColliderStore.update(
 						payload.playerId(), payload.left(), payload.right())));
+		ClientPlayNetworking.registerGlobalReceiver(SegmentedColliderPayload.TYPE, (payload, context) ->
+				context.client().execute(() -> {
+					SegmentedColliderStore.remove(payload.playerId());
+					for (var entry : payload.segments().entrySet()) {
+						SegmentedColliderStore.update(payload.playerId(), entry.getKey(), entry.getValue());
+					}
+				}));
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
-			if (client.level == null || !ColliderSettings.enabled()) return;
+			if (client.level == null) return;
 			for (var player : client.level.players()) {
-				if (FlexiColliderRegistry.isPlayerEnabled(player.getUUID())) {
+				if (FlexiColliderRegistry.isPlayerEnabled(player.getUUID())
+						&& (!SegmentedColliderStore.get(player.getUUID()).isEmpty()
+							|| DeformableColliderStore.get(player.getUUID()) != null)) {
 					FlexiColliderRegistry.register(player, PlayerBodyColliderProvider.INSTANCE);
 				} else {
 					FlexiColliderRegistry.unregister(player);
@@ -107,6 +123,15 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 						lastSentRightMesh = right.clone();
 					}
 				}
+				if (ClientPlayNetworking.canSend(SegmentedColliderPayload.TYPE)) {
+					java.util.Map<SegmentedColliderStore.LimbSegment, float[]> segments =
+						SegmentedColliderStore.get(client.player.getUUID());
+					if (!sameSegments(segments, lastSentSegments)) {
+						ClientPlayNetworking.send(new SegmentedColliderPayload(
+							client.player.getUUID(), segments));
+						lastSentSegments = SegmentedColliderStore.copySegments(segments);
+					}
+				}
 			}
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
@@ -114,6 +139,8 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 			PlayerPartPoseStore.clear();
 			SupplementalColliderStore.clear();
 			DeformableColliderStore.clear();
+			SegmentedColliderStore.clear();
+			SegmentColliderContacts.clear();
 			PlayerBodyColliderProvider.clearCachedMeshes();
 			ColliderSettings.apply(false, 0.5f, false);
 			lastSentPose = null;
@@ -121,7 +148,19 @@ public final class FlexiCollisionClient implements ClientModInitializer {
 			lastSentBoxes = null;
 			lastSentLeftMesh = null;
 			lastSentRightMesh = null;
+			lastSentSegments = null;
 			packetThrottleTicks = 0;
 		});
+	}
+
+	private static boolean sameSegments(
+			java.util.Map<SegmentedColliderStore.LimbSegment, float[]> left,
+			java.util.Map<SegmentedColliderStore.LimbSegment, float[]> right) {
+		if (left == null || right == null) return left == right;
+		if (left.size() != right.size()) return false;
+		for (var entry : left.entrySet()) {
+			if (!java.util.Arrays.equals(entry.getValue(), right.get(entry.getKey()))) return false;
+		}
+		return true;
 	}
 }

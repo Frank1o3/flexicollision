@@ -43,6 +43,8 @@ public final class FlexiColliderRegistry {
             PROVIDERS.remove(playerId);
             DISABLED_PLAYERS.remove(playerId);
             MovementCollisionDiagnostics.clear(playerId);
+            SegmentedColliderStore.remove(playerId);
+            SegmentColliderContacts.clear(playerId);
         }
     }
 
@@ -50,5 +52,7 @@ public final class FlexiColliderRegistry {
         PROVIDERS.clear();
         DISABLED_PLAYERS.clear();
         MovementCollisionDiagnostics.clear();
+        SegmentedColliderStore.clear();
+        SegmentColliderContacts.clear();
     }
 }

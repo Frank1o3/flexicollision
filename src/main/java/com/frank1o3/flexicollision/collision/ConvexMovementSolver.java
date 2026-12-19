@@ -141,7 +141,22 @@ public final class ConvexMovementSolver {
                             // horizontal wall when animated vertices dip below the feet.
                             if (axis != Direction.Axis.Y && box.maxY <= entity.position().y + CONTACT_EPSILON) continue;
                             if (!collider.bounds().move(movedX, movedY, movedZ).intersects(box)) continue;
+                            double previous = permitted;
                             permitted = clipAgainstBox(vertices, separatingAxes, box, axis, permitted);
+                            if (collider.owner() != null && permitted != previous) {
+                                AABB contactBounds = collider.bounds().move(movedX, movedY, movedZ);
+                                Vec3 point = new Vec3(
+                                    (contactBounds.minX + contactBounds.maxX) * 0.5,
+                                    axis == Direction.Axis.Y ? box.maxY : contactBounds.minY,
+                                    (contactBounds.minZ + contactBounds.maxZ) * 0.5);
+                                Vec3 normal = switch (axis) {
+                                    case X -> new Vec3(requested > 0 ? -1 : 1, 0, 0);
+                                    case Y -> new Vec3(0, requested > 0 ? -1 : 1, 0);
+                                    case Z -> new Vec3(0, 0, requested > 0 ? -1 : 1);
+                                };
+                                SegmentColliderContacts.record(entity.getUUID(), collider.owner(),
+                                    point, normal, Math.abs(permitted - previous));
+                            }
                         }
                     }
                 }

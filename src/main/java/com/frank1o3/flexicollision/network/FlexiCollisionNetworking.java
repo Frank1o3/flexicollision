@@ -6,6 +6,8 @@ import com.frank1o3.flexicollision.collision.FlexiColliderRegistry;
 import com.frank1o3.flexicollision.collision.PlayerBodyColliderProvider;
 import com.frank1o3.flexicollision.collision.PlayerPartPoseStore;
 import com.frank1o3.flexicollision.collision.SupplementalColliderStore;
+import com.frank1o3.flexicollision.collision.SegmentedColliderStore;
+import com.frank1o3.flexicollision.collision.SegmentColliderContacts;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -57,6 +59,8 @@ public final class FlexiCollisionNetworking {
             PlayerPartPoseStore.clear();
             SupplementalColliderStore.clear();
             DeformableColliderStore.clear();
+            SegmentedColliderStore.clear();
+            SegmentColliderContacts.clear();
             PlayerBodyColliderProvider.clearCachedMeshes();
         });
         PayloadTypeRegistry.clientboundPlay().register(ColliderConfigPayload.TYPE, ColliderConfigPayload.CODEC);
@@ -68,6 +72,8 @@ public final class FlexiCollisionNetworking {
         PayloadTypeRegistry.serverboundPlay().register(SupplementalColliderPayload.TYPE, SupplementalColliderPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(DeformableColliderPayload.TYPE, DeformableColliderPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(DeformableColliderPayload.TYPE, DeformableColliderPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(SegmentedColliderPayload.TYPE, SegmentedColliderPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(SegmentedColliderPayload.TYPE, SegmentedColliderPayload.CODEC);
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.player;
@@ -92,6 +98,12 @@ public final class FlexiCollisionNetworking {
                     ServerPlayNetworking.send(player,
                             new DeformableColliderPayload(other.getUUID(), meshes.left(), meshes.right()));
                 }
+                java.util.Map<SegmentedColliderStore.LimbSegment, float[]> segments =
+                    SegmentedColliderStore.get(other.getUUID());
+                if (!segments.isEmpty() && other != player) {
+                    ServerPlayNetworking.send(player,
+                        new SegmentedColliderPayload(other.getUUID(), segments));
+                }
             }
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
@@ -99,6 +111,8 @@ public final class FlexiCollisionNetworking {
             PlayerPartPoseStore.remove(handler.player.getUUID());
             SupplementalColliderStore.remove(handler.player.getUUID());
             DeformableColliderStore.remove(handler.player.getUUID());
+            SegmentedColliderStore.remove(handler.player.getUUID());
+            SegmentColliderContacts.clear(handler.player.getUUID());
             PlayerBodyColliderProvider.removeCachedMeshes(handler.player.getUUID());
             INTEGRATION_REQUESTS.removeIf(request -> request.playerId().equals(handler.player.getUUID()));
             LAST_POSE_PACKETS.remove(handler.player.getUUID());
@@ -147,6 +161,23 @@ public final class FlexiCollisionNetworking {
             if (!acceptPacket(LAST_MESH_PACKETS, sender.getUUID(), sender.level().getGameTime(), 0, combined)) return;
             DeformableColliderStore.update(sender.getUUID(), left, right);
             DeformableColliderPayload relayed = new DeformableColliderPayload(sender.getUUID(), left, right);
+            for (ServerPlayer observer : PlayerLookup.tracking(sender)) {
+                ServerPlayNetworking.send(observer, relayed);
+            }
+        });
+        ServerPlayNetworking.registerGlobalReceiver(SegmentedColliderPayload.TYPE, (payload, context) -> {
+            ServerPlayer sender = context.player();
+            if (!sender.getUUID().equals(payload.playerId())) return;
+            java.util.Map<SegmentedColliderStore.LimbSegment, float[]> segments = payload.segments();
+            if (segments.isEmpty()) SegmentedColliderStore.remove(sender.getUUID());
+            else {
+                for (var entry : segments.entrySet()) {
+                    if (!DeformableColliderStore.valid(entry.getValue())) return;
+                    SegmentedColliderStore.update(sender.getUUID(), entry.getKey(), entry.getValue());
+                }
+            }
+            SegmentedColliderPayload relayed = new SegmentedColliderPayload(
+                sender.getUUID(), SegmentedColliderStore.get(sender.getUUID()));
             for (ServerPlayer observer : PlayerLookup.tracking(sender)) {
                 ServerPlayNetworking.send(observer, relayed);
             }

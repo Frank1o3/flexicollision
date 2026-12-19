@@ -24,7 +24,6 @@ abstract class EntityMeshCollisionMixin {
             at = @At("HEAD"), cancellable = true)
     private void flexicollision$resolveMovementAndSteps(Vec3 movement, CallbackInfoReturnable<Vec3> cir) {
         Entity entity = (Entity) (Object) this;
-        if (!ColliderSettings.enabled()) return;
         ColliderProvider provider = FlexiColliderRegistry.get(entity);
         if (provider == null) return;
         Vec3 resolved = ConvexMovementSolver.resolveWithStep(entity, movement, entity.level(), provider);
@@ -36,7 +35,6 @@ abstract class EntityMeshCollisionMixin {
             at = @At("HEAD"), cancellable = true)
     private static void flexicollision$clipAgainstConvexMeshes(Entity entity, Vec3 movement, AABB vanillaBounds,
             Level level, List<VoxelShape> vanillaShapes, CallbackInfoReturnable<Vec3> cir) {
-        if (!ColliderSettings.enabled()) return;
         ColliderProvider provider = FlexiColliderRegistry.get(entity);
         if (provider == null) return;
         Vec3 resolved = ConvexMovementSolver.resolve(entity, movement, level, provider);
